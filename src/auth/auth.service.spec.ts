@@ -4,7 +4,7 @@ import { UserService } from 'src/user/user.service';
 import { JwtService } from '@nestjs/jwt';
 import {
   InternalServerErrorException,
-  NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { Response } from 'express';
@@ -13,6 +13,7 @@ describe('AuthService', () => {
   let authService: AuthService;
   const findUserByEmailMock = jest.fn();
   const jwtServiceSignMock = jest.fn();
+  const jwtServiceVerifyAsyncMock = jest.fn();
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -28,6 +29,7 @@ describe('AuthService', () => {
           provide: JwtService,
           useValue: {
             sign: jwtServiceSignMock,
+            verifyAsync: jwtServiceVerifyAsyncMock,
           },
         },
       ],
@@ -48,6 +50,7 @@ describe('AuthService', () => {
       email: 'sandor@gmail.com',
       givenPassword: 'sandor',
     };
+
     it('should throw error if environment variable is undefined', async () => {
       delete process.env.PASSWORD_HASHING_SECRET;
       await expect(
@@ -72,11 +75,11 @@ describe('AuthService', () => {
       );
     });
 
-    it('should throw 404 if there are no user matching the email', async () => {
+    it('should throw unauthorized error if there is no user matching the email', async () => {
       findUserByEmailMock.mockResolvedValue(null);
       await expect(
         authService.validateUser(mockValidateUserProps),
-      ).rejects.toThrow(NotFoundException);
+      ).rejects.toThrow(UnauthorizedException);
     });
 
     it('should throw 505 if there is an error during the validation of the token', async () => {
@@ -120,12 +123,148 @@ describe('AuthService', () => {
   });
 
   describe('login', () => {
-    const res = { cookie: jest.fn() } as unknown as Response;
-    it('should sing token with correct props', () => {
-      jwtServiceSignMock.mockReturnValue('token-ade234c2432');
+    const mockResCookieFunction = jest.fn();
+    const res = { cookie: mockResCookieFunction } as unknown as Response;
+    it('should throw internal server error if any of the environment variables are missing', () => {
+      expect(() =>
+        authService.login({ email: 'sandor@gmail.com', id: 'user-2313' }, res),
+      ).toThrow(InternalServerErrorException);
+    });
+
+    it('should sign token and refresh token with correct props and attach cookie to the request and return accesstoken and userid', () => {
+      process.env.ACCESS_JWT_SECRET = 'mockJwtSecret';
+      process.env.REFRESH_JWT_SECRET = 'mockRefreshJwtSecret';
+      process.env.ACCESS_EXPIRES_IN = 'mockAccessExpiresIn';
+      process.env.REFRESH_EXPIRES_IN = 'mockRefreshExpiresIn';
+
+      jwtServiceSignMock
+        .mockReturnValueOnce('token-1')
+        .mockReturnValueOnce('token-2');
+
       expect(
         authService.login({ email: 'sandor@gmail.com', id: 'user-2313' }, res),
-      ).toEqual({ accessToken: 'token-ade234c2432' });
+      ).toEqual({ accessToken: 'token-1', userId: 'user-2313' });
+
+      expect(jwtServiceSignMock).toHaveBeenCalledTimes(2);
+      expect(jwtServiceSignMock).toHaveBeenCalledWith(
+        { email: 'sandor@gmail.com', sub: 'user-2313' },
+        { secret: 'mockJwtSecret', expiresIn: 'mockAccessExpiresIn' },
+      );
+      expect(jwtServiceSignMock).toHaveBeenCalledWith(
+        { email: 'sandor@gmail.com', sub: 'user-2313' },
+        { secret: 'mockRefreshJwtSecret', expiresIn: 'mockRefreshExpiresIn' },
+      );
+
+      expect(mockResCookieFunction).toHaveBeenCalledTimes(1);
+      expect(mockResCookieFunction).toHaveBeenCalledWith(
+        'refreshToken',
+        'token-2',
+        {
+          httpOnly: true,
+          secure: true,
+          sameSite: 'strict',
+          path: 'auth/refresh',
+          maxAge: 7 * 24 * 60 * 60 * 1000,
+        },
+      );
+    });
+  });
+
+  describe('refresh tokens', () => {
+    afterEach(() => {
+      jest.clearAllMocks();
+    });
+
+    it('should throw an error if any of the environment variables are missing', async () => {
+      delete process.env.ACCESS_JWT_SECRET;
+      await expect(authService.refreshTokens('token')).rejects.toThrow(
+        InternalServerErrorException,
+      );
+      process.env.ACCESS_JWT_SECRET = 'mockJwtSecret';
+    });
+
+    it('should throw an error if jwtservice verifyasync throws an error', async () => {
+      jwtServiceVerifyAsyncMock.mockRejectedValue(InternalServerErrorException);
+      await expect(authService.refreshTokens('token')).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('should throw an error if user retrieval throws an error', async () => {
+      jwtServiceVerifyAsyncMock.mockResolvedValue({
+        email: 'mockEmail',
+        sub: 'mockSub',
+      });
+      findUserByEmailMock.mockRejectedValue(Error);
+      await expect(authService.refreshTokens('token')).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      expect(findUserByEmailMock).toHaveBeenCalledTimes(1);
+      expect(findUserByEmailMock).toHaveBeenCalledWith('mockEmail');
+    });
+
+    it('should throw an error if user does not exist', async () => {
+      jwtServiceVerifyAsyncMock.mockResolvedValue({
+        email: 'mockEmail',
+        sub: 'mockSub',
+      });
+      findUserByEmailMock.mockResolvedValue(null);
+      await expect(authService.refreshTokens('token')).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      expect(findUserByEmailMock).toHaveBeenCalledTimes(1);
+      expect(findUserByEmailMock).toHaveBeenCalledWith('mockEmail');
+    });
+
+    it('should return refreshed token (happy path)', async () => {
+      jwtServiceVerifyAsyncMock.mockResolvedValue({
+        email: 'userEmail',
+        sub: 'mockSub',
+      });
+      findUserByEmailMock.mockResolvedValue({
+        id: 'userId',
+        email: 'userEmail',
+      });
+      jwtServiceSignMock.mockReturnValue('newAccessToken');
+
+      await expect(authService.refreshTokens('refreshToken')).resolves.toEqual({
+        accessToken: 'newAccessToken',
+        userId: 'userId',
+      });
+
+      expect(jwtServiceVerifyAsyncMock).toHaveBeenCalledTimes(1);
+      expect(jwtServiceVerifyAsyncMock).toHaveBeenCalledWith('refreshToken', {
+        secret: 'mockRefreshJwtSecret',
+      });
+
+      expect(findUserByEmailMock).toHaveBeenCalledTimes(1);
+      expect(findUserByEmailMock).toHaveBeenCalledWith('userEmail');
+
+      expect(jwtServiceSignMock).toHaveBeenCalledTimes(1);
+      expect(jwtServiceSignMock).toHaveBeenCalledWith(
+        { sub: 'userId', email: 'userEmail' },
+        {
+          secret: 'mockJwtSecret',
+          expiresIn: 'mockAccessExpiresIn',
+        },
+      );
+    });
+  });
+
+  describe('logout', () => {
+    const mockClearCookieFunction = jest.fn();
+    const res = { clearCookie: mockClearCookieFunction } as unknown as Response;
+    it('should call the responses clearCookie function with the correct props', () => {
+      authService.logout(res);
+      expect(mockClearCookieFunction).toHaveBeenCalledTimes(1);
+      expect(mockClearCookieFunction).toHaveBeenCalledWith('refreshToken', {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+        path: '/auth/refresh',
+      });
     });
   });
 });
