@@ -42,6 +42,17 @@ export class UserController {
     );
   }
 
+  @UseGuards(JwtAuthGuard)
+  @Get('userTransactions')
+  async getUserTransactions(
+    @Request()
+    req: {
+      user: { userId: string };
+    },
+  ) {
+    return await this.userService.getUserTransactions(req.user.userId);
+  }
+
   // TODO: maybe move to auth controller
   @Post('register')
   async create(@Body() createUserDto: CreateUserDto) {

@@ -131,7 +131,6 @@ export class UserService {
   }
 
   async getUserSummary(userId: string, from: string, to: string) {
-    console.log('props: ', { id: userId, from, to });
     try {
       const qb = this.transactionRepository
         .createQueryBuilder('transaction')
@@ -153,6 +152,42 @@ export class UserService {
       const result:
         | { income: number; spending: number; currency: string }[]
         | undefined = await qb.getRawMany();
+
+      return result;
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  async getUserTransactions(userId: string) {
+    try {
+      const qb = this.transactionRepository
+        .createQueryBuilder('t')
+        .leftJoin('t.moneyPocket', 'mp')
+        .select([
+          't.id as "id"',
+          't.createdAt as "createdAt"',
+          't.amount as "amount"',
+          't.currency as "currency"',
+          't.name as "name"',
+          't.vendorName as "vendorName"',
+          't.transactionTime as "transactionTime"',
+          'mp.name AS "moneyPocketName"',
+        ])
+        .where('mp.userId = :userId', {
+          userId,
+        });
+
+      const result: {
+        id: string;
+        createdAt: string;
+        amount: number;
+        currency: string;
+        name: string;
+        vendorName: string;
+        transactionTime: string;
+        moneyPocketName: string;
+      }[] = await qb.getRawMany();
 
       return result;
     } catch (error) {
