@@ -4,89 +4,67 @@ import {
   Post,
   Body,
   Patch,
-  Param,
   Delete,
-  UseGuards,
-  Request,
+  Query,
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { JwtAuthGuard } from 'src/modules/auth/jwt-auth.guard';
-import { User } from 'src/database/typeorm-entities/user.entity';
+import { SummaryQueryDto } from './dto/summary-query.dto';
+import { Public } from 'src/modules/auth/public.decorator';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from 'src/modules/auth/current-user.decorator';
 
-type GetProfileRequestType = {
-  user: Partial<User>;
-};
-
+/**
+ * Every route except register acts on the logged-in user. There is
+ * deliberately no way to read or change another user's account.
+ */
 @Controller('user')
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
-  @UseGuards(JwtAuthGuard)
   @Get('summary')
   async getUserSummary(
-    @Request()
-    req: {
-      body: { from: string; to: string };
-      user: { userId: string };
-    },
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: SummaryQueryDto,
   ) {
-    const fromTimestamp = req.body.from;
-    const toTimestamp = req.body.to;
-
     return await this.userService.getUserSummary(
-      req.user.userId,
-      fromTimestamp,
-      toTimestamp,
+      user.userId,
+      query.from,
+      query.to,
     );
   }
 
-  @UseGuards(JwtAuthGuard)
   @Get('userTransactions')
-  async getUserTransactions(
-    @Request()
-    req: {
-      user: { userId: string };
-    },
-  ) {
-    return await this.userService.getUserTransactions(req.user.userId);
+  async getUserTransactions(@CurrentUser() user: AuthenticatedUser) {
+    return await this.userService.getUserTransactions(user.userId);
   }
 
   // TODO: maybe move to auth controller
+  @Public()
   @Post('register')
   async create(@Body() createUserDto: CreateUserDto) {
     const user = await this.userService.createUser(createUserDto);
     return { message: 'User created successfully', user };
   }
 
-  @Get()
-  async findAll() {
-    const user = await this.userService.findAllUsers();
-    return { users: user };
+  @Get('me')
+  async findMe(@CurrentUser() user: AuthenticatedUser) {
+    return await this.userService.findUser(user.userId);
   }
 
-  @Get(':id')
-  async findOne(@Param('id') id: string) {
-    const user = await this.userService.findUser(id);
-    return user;
+  @Patch('me')
+  async updateMe(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() updateUserDto: UpdateUserDto,
+  ) {
+    return await this.userService.updateUser(user.userId, updateUserDto);
   }
 
-  @Patch(':id')
-  async update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    const updateResult = await this.userService.updateUser(id, updateUserDto);
-    return updateResult;
-  }
-
-  @Delete(':id')
-  async remove(@Param('id') id: string) {
-    const deletedUser = await this.userService.removeUser(id);
-    return deletedUser;
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('getLoggedInUser')
-  getLoggedInUser(@Request() req: GetProfileRequestType) {
-    return req.user;
+  @Delete('me')
+  async removeMe(@CurrentUser() user: AuthenticatedUser) {
+    return await this.userService.removeUser(user.userId);
   }
 }

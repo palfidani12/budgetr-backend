@@ -1,10 +1,11 @@
 import { Base } from './base.entity';
+import { QuantityColumn } from '../money-column';
 import { Column, Entity, ManyToOne } from 'typeorm';
 import { User } from './user.entity';
 
 @Entity()
 export class CryptoPosession extends Base {
-  @Column()
+  @QuantityColumn()
   amount: number;
 
   @Column()
@@ -13,16 +14,16 @@ export class CryptoPosession extends Base {
   @Column()
   cryptoSymbol: string;
 
-  @Column()
+  @QuantityColumn()
   buyPrice: number;
 
   @Column()
   buyTime: string;
 
-  @Column()
+  @QuantityColumn({ nullable: true })
   sellPrice: number;
 
-  @Column()
+  @Column({ nullable: true })
   sellTime: string;
 
   @ManyToOne(() => User, (user) => user.cryptoPosessions)

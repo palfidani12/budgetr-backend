@@ -1,19 +1,26 @@
-import { IsInt, IsOptional, IsString } from 'class-validator';
+import {
+  IsISO8601,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 
 export class UpdateTransactionDto {
-  @IsInt()
   @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
   readonly amount?: number;
 
-  @IsString()
   @IsOptional()
+  @IsString()
+  @IsNotEmpty()
   readonly transactionName?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   readonly vendorName?: string;
 
-  @IsString()
   @IsOptional()
+  @IsISO8601()
   readonly transactionTime?: string;
 }

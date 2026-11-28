@@ -1,11 +1,12 @@
 import { Base } from './base.entity';
+import { MoneyColumn } from '../money-column';
 import { Column, Entity, JoinTable, ManyToMany, ManyToOne } from 'typeorm';
 import { MoneyPocket } from './money-pocket.entity';
 import { TransactionCategory } from './transaction-category.entity';
 
 @Entity()
 export class RecurringTransaction extends Base {
-  @Column()
+  @MoneyColumn()
   amount: number;
 
   @Column()
@@ -17,7 +18,7 @@ export class RecurringTransaction extends Base {
   @Column()
   startTime: string;
 
-  @Column()
+  @Column({ nullable: true })
   endTime: string;
 
   @Column()

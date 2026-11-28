@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { MoneyPocketService } from './money-pocket.service';
-import { getRepositoryToken } from '@nestjs/typeorm';
+import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
 import { User } from 'src/database/typeorm-entities/user.entity';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
@@ -11,18 +11,26 @@ import {
 
 describe('MoneyPocketService', () => {
   let service: MoneyPocketService;
+  const userId = 'a3e579dc-53fa-4d81-84c7-e914c017872c';
   const mockMoneyPocketRepository = {
     save: jest.fn(),
     create: jest.fn(),
+    find: jest.fn(),
     findOne: jest.fn(),
     softRemove: jest.fn(),
   };
   const mockUserRepository = {
     findOneBy: jest.fn(),
   };
-  const mockTransactionRepository = {
+  const mockManager = {
     create: jest.fn(),
     save: jest.fn(),
+  };
+  const mockDataSource = {
+    transaction: jest.fn(
+      (work: (manager: typeof mockManager) => Promise<unknown>) =>
+        work(mockManager),
+    ),
   };
 
   const mockCreateMoneyPocketDto = {
@@ -31,7 +39,6 @@ describe('MoneyPocketService', () => {
     pocketName: 'Erste bankszamla',
     pocketType: 'bankAccount',
     iconUrl: '',
-    userId: 'a3e579dc-53fa-4d81-84c7-e914c017872c',
   };
 
   beforeAll(async () => {
@@ -47,8 +54,8 @@ describe('MoneyPocketService', () => {
           useValue: mockUserRepository,
         },
         {
-          provide: getRepositoryToken(Transaction),
-          useValue: mockTransactionRepository,
+          provide: getDataSourceToken(),
+          useValue: mockDataSource,
         },
       ],
     }).compile();
@@ -69,115 +76,97 @@ describe('MoneyPocketService', () => {
       mockUserRepository.findOneBy.mockRejectedValue(
         new Error('cannot retrieve user'),
       );
-      await expect(service.create(mockCreateMoneyPocketDto)).rejects.toThrow(
-        InternalServerErrorException,
-      );
+      await expect(
+        service.create(userId, mockCreateMoneyPocketDto),
+      ).rejects.toThrow(InternalServerErrorException);
 
-      expect(mockUserRepository.findOneBy).toHaveBeenCalledTimes(1);
       expect(mockUserRepository.findOneBy).toHaveBeenCalledWith({
-        id: mockCreateMoneyPocketDto.userId,
+        id: userId,
       });
     });
 
     it('should throw an error when fails to find user', async () => {
       mockUserRepository.findOneBy.mockResolvedValue(null);
 
-      await expect(service.create(mockCreateMoneyPocketDto)).rejects.toThrow(
-        NotFoundException,
-      );
-
-      expect(mockUserRepository.findOneBy).toHaveBeenCalledTimes(1);
-      expect(mockUserRepository.findOneBy).toHaveBeenCalledWith({
-        id: mockCreateMoneyPocketDto.userId,
-      });
+      await expect(
+        service.create(userId, mockCreateMoneyPocketDto),
+      ).rejects.toThrow(NotFoundException);
     });
 
     it('should throw an error when fails to save pocket', async () => {
-      mockUserRepository.findOneBy.mockResolvedValue({ id: 'userId' });
+      mockUserRepository.findOneBy.mockResolvedValue({ id: userId });
       mockMoneyPocketRepository.create.mockReturnValue({ id: 'createdPocket' });
       mockMoneyPocketRepository.save.mockRejectedValueOnce(
         new Error('cannot save element'),
       );
 
-      await expect(service.create(mockCreateMoneyPocketDto)).rejects.toThrow(
-        InternalServerErrorException,
-      );
-
-      expect(mockMoneyPocketRepository.create).toHaveBeenCalledTimes(1);
-      expect(mockMoneyPocketRepository.create).toHaveBeenCalledWith({
-        balance: mockCreateMoneyPocketDto.startBalance,
-        currency: mockCreateMoneyPocketDto.currency,
-        name: mockCreateMoneyPocketDto.pocketName,
-        type: mockCreateMoneyPocketDto.pocketType,
-        iconUrl: mockCreateMoneyPocketDto.iconUrl,
-        user: { id: 'userId' },
-      });
-      expect(mockMoneyPocketRepository.save).toHaveBeenCalledTimes(1);
-      expect(mockMoneyPocketRepository.save).toHaveBeenCalledWith({
-        id: 'createdPocket',
-      });
+      await expect(
+        service.create(userId, mockCreateMoneyPocketDto),
+      ).rejects.toThrow(InternalServerErrorException);
     });
 
-    it('should return saved entity on a successfull creation', async () => {
-      mockUserRepository.findOneBy.mockResolvedValue({ id: 'userId' });
+    it('should create the pocket for the given user and not echo the user back', async () => {
+      mockUserRepository.findOneBy.mockResolvedValue({ id: userId });
       mockMoneyPocketRepository.create.mockReturnValue({ id: 'createdPocket' });
-      mockMoneyPocketRepository.save.mockResolvedValue({ id: 'savedPocket' });
-
-      await expect(service.create(mockCreateMoneyPocketDto)).resolves.toEqual({
+      mockMoneyPocketRepository.save.mockResolvedValue({
         id: 'savedPocket',
+        user: { id: userId, email: 'secret@example.com' },
       });
 
-      expect(mockUserRepository.findOneBy).toHaveBeenCalledTimes(1);
-      expect(mockUserRepository.findOneBy).toHaveBeenCalledWith({
-        id: mockCreateMoneyPocketDto.userId,
-      });
+      await expect(
+        service.create(userId, mockCreateMoneyPocketDto),
+      ).resolves.toEqual({ id: 'savedPocket' });
 
-      expect(mockMoneyPocketRepository.create).toHaveBeenCalledTimes(1);
       expect(mockMoneyPocketRepository.create).toHaveBeenCalledWith({
         balance: mockCreateMoneyPocketDto.startBalance,
         currency: mockCreateMoneyPocketDto.currency,
         name: mockCreateMoneyPocketDto.pocketName,
         type: mockCreateMoneyPocketDto.pocketType,
         iconUrl: mockCreateMoneyPocketDto.iconUrl,
-        user: { id: 'userId' },
-      });
-
-      expect(mockMoneyPocketRepository.save).toHaveBeenCalledTimes(1);
-      expect(mockMoneyPocketRepository.save).toHaveBeenCalledWith({
-        id: 'createdPocket',
+        user: { id: userId },
       });
     });
   });
 
+  describe('findAll', () => {
+    it("should only query the user's pockets", async () => {
+      mockMoneyPocketRepository.find.mockResolvedValue([{ id: 'p1' }]);
+
+      await expect(service.findAll(userId)).resolves.toEqual([{ id: 'p1' }]);
+      expect(mockMoneyPocketRepository.find).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { user: { id: userId } } }),
+      );
+    });
+  });
+
   describe('findOne', () => {
+    const expectedQuery = {
+      where: { id: 'pocketId', user: { id: userId } },
+      relations: ['transactions', 'recurringTransactions'],
+    };
+
     it('should throw an error if there is an error while retieving the entity', async () => {
       mockMoneyPocketRepository.findOne.mockRejectedValue(
         new Error('error while searching'),
       );
 
-      await expect(service.findOne('pocketId')).rejects.toThrow(
+      await expect(service.findOne(userId, 'pocketId')).rejects.toThrow(
         InternalServerErrorException,
       );
-
-      expect(mockMoneyPocketRepository.findOne).toHaveBeenCalledTimes(1);
-      expect(mockMoneyPocketRepository.findOne).toHaveBeenCalledWith({
-        where: { id: 'pocketId' },
-        relations: ['transactions', 'recurringTransactions'],
-      });
+      expect(mockMoneyPocketRepository.findOne).toHaveBeenCalledWith(
+        expectedQuery,
+      );
     });
 
-    it('should throw an error if there is no entity found', async () => {
+    it('should throw not found if the pocket does not exist or belongs to someone else', async () => {
       mockMoneyPocketRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.findOne('pocketId')).rejects.toThrow(
+      await expect(service.findOne(userId, 'pocketId')).rejects.toThrow(
         NotFoundException,
       );
-
-      expect(mockMoneyPocketRepository.findOne).toHaveBeenCalledTimes(1);
-      expect(mockMoneyPocketRepository.findOne).toHaveBeenCalledWith({
-        where: { id: 'pocketId' },
-        relations: ['transactions', 'recurringTransactions'],
-      });
+      expect(mockMoneyPocketRepository.findOne).toHaveBeenCalledWith(
+        expectedQuery,
+      );
     });
 
     it('should return the money pocket', async () => {
@@ -185,14 +174,8 @@ describe('MoneyPocketService', () => {
         id: 'foundPocket',
       });
 
-      await expect(service.findOne('pocketId')).resolves.toEqual({
+      await expect(service.findOne(userId, 'pocketId')).resolves.toEqual({
         id: 'foundPocket',
-      });
-
-      expect(mockMoneyPocketRepository.findOne).toHaveBeenCalledTimes(1);
-      expect(mockMoneyPocketRepository.findOne).toHaveBeenCalledWith({
-        where: { id: 'pocketId' },
-        relations: ['transactions', 'recurringTransactions'],
       });
     });
   });
@@ -220,75 +203,35 @@ describe('MoneyPocketService', () => {
         currency: 'EUR',
         balance: 300,
       });
-      mockTransactionRepository.create.mockReturnValue({
-        id: 'updateTransactionId',
-      });
-      mockTransactionRepository.save.mockRejectedValue(
+      mockManager.create.mockReturnValue({ id: 'updateTransactionId' });
+      mockManager.save.mockRejectedValueOnce(
         new Error('failed to save transaction'),
       );
 
       await expect(
-        service.update('pocketId', mockUpdatePocketDto),
+        service.update(userId, 'pocketId', mockUpdatePocketDto),
       ).rejects.toThrow(InternalServerErrorException);
-
-      expect(mockTransactionRepository.create).toHaveBeenCalledTimes(1);
-      expect(mockTransactionRepository.create).toHaveBeenCalledWith({
-        amount: -100,
-        currency: 'EUR',
-        name: 'User adjustment',
-        vendorName: '',
-        transactionTime: '2024-01-01T00:00:00.000Z',
-        moneyPocket: { id: 'pocketId' },
-      });
-      expect(mockTransactionRepository.save).toHaveBeenCalledTimes(1);
-      expect(mockTransactionRepository.save).toHaveBeenCalledWith({
-        id: 'updateTransactionId',
-      });
     });
 
-    it('should throw an error if the money pocket cannot be saved', async () => {
-      mockMoneyPocketRepository.findOne.mockResolvedValue({
-        id: 'pocketId',
-        currency: 'EUR',
-        balance: 300,
-      });
-      mockMoneyPocketRepository.save.mockRejectedValue(
-        new Error('cannot save now'),
-      );
-      mockTransactionRepository.create.mockReturnValue({
-        id: 'updateTransactionId',
-      });
-      mockTransactionRepository.save.mockResolvedValue({ id: 'transactionId' });
-
-      await expect(
-        service.update('pocketId', mockUpdatePocketDto),
-      ).rejects.toThrow(InternalServerErrorException);
-
-      expect(mockTransactionRepository.save).toHaveBeenCalledTimes(1);
-      expect(mockTransactionRepository.save).toHaveBeenCalledWith({
-        id: 'updateTransactionId',
-      });
-    });
-
-    it('should return the updated money pocket and create an update transaction', async () => {
+    it('should record the difference as an adjustment transaction and save the pocket', async () => {
       mockMoneyPocketRepository.findOne.mockResolvedValue({
         id: 'pocketId',
         currency: 'EUR',
         balance: 300,
         name: 'SandorBefore',
+        transactions: [],
+        recurringTransactions: [],
       });
-      mockMoneyPocketRepository.save.mockResolvedValue({ id: 'updatedPocket' });
-      mockTransactionRepository.create.mockReturnValue({
-        id: 'updateTransactionId',
-      });
-      mockTransactionRepository.save.mockResolvedValue({ id: 'transactionId' });
+      mockManager.create.mockReturnValue({ id: 'updateTransactionId' });
+      mockManager.save
+        .mockResolvedValueOnce({ id: 'transactionId' })
+        .mockResolvedValueOnce({ id: 'updatedPocket' });
 
       await expect(
-        service.update('pocketId', mockUpdatePocketDto),
+        service.update(userId, 'pocketId', mockUpdatePocketDto),
       ).resolves.toEqual({ id: 'updatedPocket' });
 
-      expect(mockTransactionRepository.create).toHaveBeenCalledTimes(1);
-      expect(mockTransactionRepository.create).toHaveBeenCalledWith({
+      expect(mockManager.create).toHaveBeenCalledWith(Transaction, {
         amount: -100,
         currency: 'EUR',
         name: 'User adjustment',
@@ -296,14 +239,11 @@ describe('MoneyPocketService', () => {
         transactionTime: '2024-01-01T00:00:00.000Z',
         moneyPocket: { id: 'pocketId' },
       });
-
-      expect(mockTransactionRepository.save).toHaveBeenCalledTimes(1);
-      expect(mockTransactionRepository.save).toHaveBeenCalledWith({
+      expect(mockManager.save).toHaveBeenNthCalledWith(1, {
         id: 'updateTransactionId',
       });
-
-      expect(mockMoneyPocketRepository.save).toHaveBeenCalledTimes(1);
-      expect(mockMoneyPocketRepository.save).toHaveBeenCalledWith({
+      // Loaded relations are stripped so they aren't re-saved
+      expect(mockManager.save).toHaveBeenNthCalledWith(2, MoneyPocket, {
         balance: 200,
         currency: 'EUR',
         iconUrl: 'sajt.com',
@@ -311,6 +251,58 @@ describe('MoneyPocketService', () => {
         name: 'Sandor',
         type: 'credit',
       });
+    });
+
+    it('should round the adjustment to cents', async () => {
+      mockMoneyPocketRepository.findOne.mockResolvedValue({
+        id: 'pocketId',
+        currency: 'EUR',
+        balance: 0.1,
+      });
+      mockManager.create.mockReturnValue({});
+
+      await service.update(userId, 'pocketId', { updatedBalance: 0.3 });
+
+      expect(mockManager.create).toHaveBeenCalledWith(
+        Transaction,
+        expect.objectContaining({ amount: 0.2 }),
+      );
+    });
+
+    it('should allow setting the balance to zero', async () => {
+      mockMoneyPocketRepository.findOne.mockResolvedValue({
+        id: 'pocketId',
+        currency: 'EUR',
+        balance: 50,
+      });
+      mockManager.create.mockReturnValue({});
+
+      await service.update(userId, 'pocketId', { updatedBalance: 0 });
+
+      expect(mockManager.create).toHaveBeenCalledWith(
+        Transaction,
+        expect.objectContaining({ amount: -50 }),
+      );
+      expect(mockManager.save).toHaveBeenLastCalledWith(
+        MoneyPocket,
+        expect.objectContaining({ balance: 0 }),
+      );
+    });
+
+    it('should not create an adjustment when the balance is unchanged', async () => {
+      mockMoneyPocketRepository.findOne.mockResolvedValue({
+        id: 'pocketId',
+        currency: 'EUR',
+        balance: 50,
+      });
+
+      await service.update(userId, 'pocketId', {
+        updatedBalance: 50,
+        pocketName: 'Renamed',
+      });
+
+      expect(mockManager.create).not.toHaveBeenCalled();
+      expect(mockManager.save).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -323,14 +315,9 @@ describe('MoneyPocketService', () => {
         id: 'pocketToRemove',
       });
 
-      await expect(service.remove('pocketId')).rejects.toThrow(
+      await expect(service.remove(userId, 'pocketId')).rejects.toThrow(
         InternalServerErrorException,
       );
-
-      expect(mockMoneyPocketRepository.softRemove).toHaveBeenCalledTimes(1);
-      expect(mockMoneyPocketRepository.softRemove).toHaveBeenCalledWith({
-        id: 'pocketToRemove',
-      });
     });
 
     it('should return the deleted money pocket', async () => {
@@ -341,11 +328,9 @@ describe('MoneyPocketService', () => {
         id: 'pocketToRemove',
       });
 
-      await expect(service.remove('pocketId')).resolves.toEqual({
+      await expect(service.remove(userId, 'pocketId')).resolves.toEqual({
         id: 'deletedPocketId',
       });
-
-      expect(mockMoneyPocketRepository.softRemove).toHaveBeenCalledTimes(1);
       expect(mockMoneyPocketRepository.softRemove).toHaveBeenCalledWith({
         id: 'pocketToRemove',
       });

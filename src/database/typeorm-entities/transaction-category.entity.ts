@@ -11,7 +11,7 @@ export class TransactionCategory extends Base {
   @Column()
   description: string;
 
-  @Column()
+  @Column({ nullable: true })
   iconUrl: string;
 
   @ManyToOne(() => TransactionCategory, (category) => category.childCategories)

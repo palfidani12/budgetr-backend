@@ -1,46 +1,25 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { AppService } from './app.service';
 import { AuthModule } from './modules/auth/auth.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { ConfigModule } from '@nestjs/config';
+import { buildTypeOrmOptions } from './database/typeorm.config';
 import { UserModule } from './modules/user/user.module';
-import { CryptoPosession } from './database/typeorm-entities/crypto-posession.entity';
-import { LoanPocket } from './database/typeorm-entities/loan-pocket.entity';
-import { MoneyPocket } from './database/typeorm-entities/money-pocket.entity';
-import { RecurringTransaction } from './database/typeorm-entities/recurring-transaction.entity';
-import { SavingPocket } from './database/typeorm-entities/saving-pocket.entity';
-import { StockPosession } from './database/typeorm-entities/stock-posession.entity';
-import { TransactionCategory } from './database/typeorm-entities/transaction-category.entity';
-import { Transaction } from './database/typeorm-entities/transaction.entity';
-import { User } from './database/typeorm-entities/user.entity';
 import { TransactionModule } from './modules/transaction/transaction.module';
 import { ScheduledTransactionsModule } from './modules/scheduled-transactions/scheduled-transactions.module';
 import { MoneyPocketModule } from './modules/money-pocket/money-pocket.module';
+import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
 
 @Module({
   imports: [
-    ConfigModule.forRoot(), // Import .env
+    ConfigModule.forRoot({ isGlobal: true }), // Import .env
     // Import database connector
     TypeOrmModule.forRoot({
-      type: 'postgres',
-      host: process.env.DATABASE_HOST,
-      port: parseInt(process.env.DATABASE_PORT ?? '8080'),
-      username: process.env.DATABASE_USERNAME,
-      password: process.env.DATABASE_PASSWORD,
-      database: process.env.DATABASE_NAME,
-      entities: [
-        CryptoPosession,
-        LoanPocket,
-        MoneyPocket,
-        RecurringTransaction,
-        SavingPocket,
-        StockPosession,
-        TransactionCategory,
-        Transaction,
-        User,
-      ],
-      synchronize: true, // Should be false in production
+      ...buildTypeOrmOptions(),
+      // Apply pending migrations on startup
+      migrationsRun: true,
     }),
     AuthModule,
     UserModule,
@@ -48,7 +27,11 @@ import { MoneyPocketModule } from './modules/money-pocket/money-pocket.module';
     ScheduledTransactionsModule,
     MoneyPocketModule,
   ],
-  providers: [AppService],
+  providers: [
+    AppService,
+    // Every route requires a valid access token unless marked @Public()
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+  ],
 })
 export class AppModule {
   constructor(private dataSource: DataSource) {}

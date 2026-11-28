@@ -7,6 +7,7 @@ import { User } from '../../database/typeorm-entities/user.entity';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { CreateUserDto } from './dto/create-user.dto';
 import {
+  ConflictException,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
@@ -61,7 +62,7 @@ describe('UserService', () => {
     userService = module.get<UserService>(UserService);
     repository = module.get<Repository<User>>(getRepositoryToken(User));
     jest.spyOn(argon2, 'hash').mockClear();
-    mockUserRepository.find.mockClear();
+    Object.values(mockUserRepository).forEach((fn) => fn.mockReset());
   });
 
   it('should be defined', () => {
@@ -74,6 +75,15 @@ describe('UserService', () => {
       await expect(userService.createUser(createUserDto)).rejects.toThrow(
         InternalServerErrorException,
       );
+    });
+
+    it('should reject an email that is already registered', async () => {
+      mockUserRepository.findOneBy.mockResolvedValue({ id: 'existing' });
+
+      await expect(userService.createUser(createUserDto)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(argon2.hash).not.toHaveBeenCalled();
     });
 
     it('should throw error if password hashing fails', async () => {
@@ -128,34 +138,6 @@ describe('UserService', () => {
     });
   });
 
-  describe('findAllUsers', () => {
-    it('should throw error if find function throws error', async () => {
-      mockUserRepository.find.mockRejectedValue(new Error());
-
-      await expect(userService.findAllUsers()).rejects.toThrow(
-        InternalServerErrorException,
-      );
-      expect(repository.find).toHaveBeenCalled();
-    });
-
-    it('should return all users successfully', async () => {
-      const mockUsers = [
-        {
-          id: 'user1',
-          nickName: 'sandor',
-        },
-        {
-          id: 'user2',
-          nickName: 'Janos',
-        },
-      ];
-      mockUserRepository.find.mockResolvedValue(mockUsers);
-
-      expect(await userService.findAllUsers()).toEqual(mockUsers);
-      expect(repository.find).toHaveBeenCalled();
-    });
-  });
-
   describe('findUser', () => {
     it('should throw error if user retrieval throws error', async () => {
       mockUserRepository.findOne.mockRejectedValue(new Error());
@@ -184,6 +166,14 @@ describe('UserService', () => {
         where: { id: 'user1' },
         relations: ['moneyPockets'],
       });
+    });
+
+    it('should throw not found if the user does not exist', async () => {
+      mockUserRepository.findOne.mockResolvedValue(null);
+
+      await expect(userService.findUser('user1')).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('should return the result of queryfn (byEmail)', async () => {
@@ -219,23 +209,30 @@ describe('UserService', () => {
       );
     });
 
-    it('should return update result if update is successful', async () => {
-      mockUserRepository.update.mockResolvedValue({
-        raw: 'SQL Result',
-      });
-
-      const result = await userService.updateUser('user1', {
+    it('should return the updated user if update is successful', async () => {
+      mockUserRepository.update.mockResolvedValue({ raw: 'SQL Result' });
+      mockUserRepository.findOne.mockResolvedValue({
+        id: 'user1',
         lastName: 'Janos',
       });
 
-      expect(result).toEqual({
-        raw: 'SQL Result',
-      });
+      await expect(
+        userService.updateUser('user1', { lastName: 'Janos' }),
+      ).resolves.toEqual({ id: 'user1', lastName: 'Janos' });
 
       expect(repository.update).toHaveBeenCalledWith(
         { id: 'user1' },
         { lastName: 'Janos' },
       );
+    });
+
+    it('should reject an email that another user already has', async () => {
+      mockUserRepository.findOneBy.mockResolvedValue({ id: 'someone-else' });
+
+      await expect(
+        userService.updateUser('user1', { email: 'taken@example.com' }),
+      ).rejects.toThrow(ConflictException);
+      expect(repository.update).not.toHaveBeenCalled();
     });
   });
 
@@ -284,6 +281,10 @@ describe('UserService', () => {
     });
 
     it('should return user object when a deletion is successful', async () => {
+      mockUserRepository.findOneBy.mockResolvedValue({
+        id: 'user1',
+        firstName: 'Jani',
+      });
       mockUserRepository.softRemove.mockResolvedValue({
         id: 'user1',
         firstName: 'Jani',

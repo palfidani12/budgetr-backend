@@ -9,14 +9,13 @@ async function bootstrap() {
   app.useGlobalPipes(
     new ValidationPipe({
       transform: true,
-      // whitelist: true, TODO: Add these back
-      // forbidNonWhitelisted: true,
+      // Drop any body/query fields that aren't declared on the DTO
+      whitelist: true,
     }),
   );
   app.use(cookieParser());
   app.enableCors({
-    // TODO: remove for non testing
-    origin: 'http://localhost:5173', // frontend origin
+    origin: process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173',
     credentials: true, // needed for cookies
   });
 

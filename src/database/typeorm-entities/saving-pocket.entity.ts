@@ -1,10 +1,11 @@
 import { Base } from './base.entity';
+import { MoneyColumn } from '../money-column';
 import { Column, Entity, ManyToOne } from 'typeorm';
 import { User } from './user.entity';
 
 @Entity()
 export class SavingPocket extends Base {
-  @Column()
+  @MoneyColumn()
   balance: number;
 
   @Column()
@@ -16,13 +17,13 @@ export class SavingPocket extends Base {
   @Column()
   type: string;
 
-  @Column()
+  @Column({ nullable: true })
   iconUrl: string;
 
-  @Column()
+  @MoneyColumn()
   totalLoanAmount: number;
 
-  @Column()
+  @MoneyColumn()
   goalBalance: number;
 
   @Column()

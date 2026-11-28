@@ -1,24 +1,34 @@
-import { IsInt, IsNotEmpty, IsString } from 'class-validator';
+import {
+  IsArray,
+  IsISO8601,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+} from 'class-validator';
 
 export class CreateTransactionDto {
-  @IsInt()
-  @IsNotEmpty()
+  /** Negative for spending, positive for income. */
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
   readonly amount: number;
 
   @IsString()
   @IsNotEmpty()
   readonly transactionName: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  readonly vendorName: string;
+  readonly vendorName?: string;
 
-  // TODO: validate timestamp here
+  @IsISO8601()
   readonly transactionTime: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @IsUUID()
   readonly moneyPocketId: string;
 
+  @IsOptional()
+  @IsArray()
+  @IsUUID('all', { each: true })
   readonly categoryIds?: string[];
 }

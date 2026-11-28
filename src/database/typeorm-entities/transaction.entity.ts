@@ -1,11 +1,12 @@
 import { Base } from './base.entity';
+import { MoneyColumn } from '../money-column';
 import { Column, Entity, JoinTable, ManyToMany, ManyToOne } from 'typeorm';
 import { MoneyPocket } from './money-pocket.entity';
 import { TransactionCategory } from './transaction-category.entity';
 
 @Entity()
 export class Transaction extends Base {
-  @Column()
+  @MoneyColumn()
   amount: number;
 
   @Column()
@@ -14,10 +15,10 @@ export class Transaction extends Base {
   @Column()
   name: string;
 
-  @Column()
+  @Column({ default: '' })
   vendorName: string;
 
-  @Column({ type: 'timestamp' })
+  @Column({ type: 'timestamptz' })
   transactionTime: string;
 
   @ManyToOne(() => MoneyPocket, (moneyPocket) => moneyPocket.transactions)

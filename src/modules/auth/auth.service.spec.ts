@@ -23,6 +23,7 @@ describe('AuthService', () => {
           provide: UserService,
           useValue: {
             findUserByEmail: findUserByEmailMock,
+            findUserByEmailWithPassword: findUserByEmailMock,
           },
         },
         {
@@ -163,7 +164,7 @@ describe('AuthService', () => {
           httpOnly: true,
           secure: true,
           sameSite: 'strict',
-          path: 'auth/refresh',
+          path: '/auth/refresh',
           maxAge: 7 * 24 * 60 * 60 * 1000,
         },
       );

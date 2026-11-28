@@ -1,15 +1,25 @@
-import { IsString } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 
 export class UpdateMoneyPocketDto {
-  @IsString()
-  readonly updatedBalance: number;
+  /**
+   * Sets the balance to this value. The difference is recorded as a
+   * "User adjustment" transaction so the history still adds up.
+   */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
+  readonly updatedBalance?: number;
 
+  @IsOptional()
   @IsString()
-  readonly pocketName: string;
+  @IsNotEmpty()
+  readonly pocketName?: string;
 
+  @IsOptional()
   @IsString()
-  readonly pocketType: string;
+  @IsNotEmpty()
+  readonly pocketType?: string;
 
+  @IsOptional()
   @IsString()
-  readonly iconUrl: string;
+  readonly iconUrl?: string;
 }

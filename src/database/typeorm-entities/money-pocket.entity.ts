@@ -1,4 +1,5 @@
 import { Base } from './base.entity';
+import { MoneyColumn } from '../money-column';
 import { Column, Entity, ManyToOne, OneToMany } from 'typeorm';
 import { User } from './user.entity';
 import { Transaction } from './transaction.entity';
@@ -6,7 +7,7 @@ import { RecurringTransaction } from './recurring-transaction.entity';
 
 @Entity()
 export class MoneyPocket extends Base {
-  @Column()
+  @MoneyColumn()
   balance: number;
 
   @Column()
@@ -18,7 +19,7 @@ export class MoneyPocket extends Base {
   @Column()
   type: string;
 
-  @Column()
+  @Column({ nullable: true })
   iconUrl: string;
 
   @ManyToOne(() => User, (user) => user.moneyPockets)

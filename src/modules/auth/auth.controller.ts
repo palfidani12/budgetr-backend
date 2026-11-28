@@ -12,7 +12,7 @@ import { LocalAuthGuard } from './local-auth.guard';
 import { AuthService } from './auth.service';
 import { User } from 'src/database/typeorm-entities/user.entity';
 import { Response, Request as RequestType } from 'express';
-import { JwtAuthGuard } from './jwt-auth.guard';
+import { Public } from './public.decorator';
 
 type LoginRequestType = {
   user: Partial<User>;
@@ -26,6 +26,7 @@ type GetProfileRequestType = {
 export class AuthController {
   constructor(private authService: AuthService) {}
 
+  @Public()
   @UseGuards(LocalAuthGuard)
   @Post('login') // props: {email: '', password: ''} but because the localAuthGuard we get user only
   login(
@@ -38,6 +39,7 @@ export class AuthController {
     );
   }
 
+  @Public()
   @Post('refresh')
   async refresh(@Req() req: RequestType) {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
@@ -47,14 +49,12 @@ export class AuthController {
     return this.authService.refreshTokens(refreshToken);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Post('logout')
   logout(@Res({ passthrough: true }) res: Response) {
     this.authService.logout(res);
     return { message: 'Logged out' };
   }
 
-  @UseGuards(JwtAuthGuard)
   @Get('loggedInUser')
   getLoggedInUser(@Request() req: GetProfileRequestType) {
     return req.user;

@@ -6,35 +6,62 @@ import {
   Param,
   Delete,
   Put,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { MoneyPocketService } from './money-pocket.service';
 import { CreateMoneyPocketDto } from './dto/create-money-pocket.dto';
 import { UpdateMoneyPocketDto } from './dto/update-money-pocket.dto';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from 'src/modules/auth/current-user.decorator';
 
 @Controller('moneyPocket')
 export class MoneyPocketController {
   constructor(private readonly moneyPocketService: MoneyPocketService) {}
 
   @Post()
-  async createPocket(@Body() createMoneyPocketDto: CreateMoneyPocketDto) {
-    return await this.moneyPocketService.create(createMoneyPocketDto);
+  async createPocket(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() createMoneyPocketDto: CreateMoneyPocketDto,
+  ) {
+    return await this.moneyPocketService.create(
+      user.userId,
+      createMoneyPocketDto,
+    );
+  }
+
+  @Get()
+  async findAll(@CurrentUser() user: AuthenticatedUser) {
+    return await this.moneyPocketService.findAll(user.userId);
   }
 
   @Get(':id')
-  async findOneById(@Param('id') id: string) {
-    return await this.moneyPocketService.findOne(id);
+  async findOneById(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return await this.moneyPocketService.findOne(user.userId, id);
   }
 
   @Put(':id')
   async updatePocketInformation(
-    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateMoneyPocketDto: UpdateMoneyPocketDto,
   ) {
-    return await this.moneyPocketService.update(id, updateMoneyPocketDto);
+    return await this.moneyPocketService.update(
+      user.userId,
+      id,
+      updateMoneyPocketDto,
+    );
   }
 
   @Delete(':id')
-  async removePocket(@Param('id') id: string) {
-    return await this.moneyPocketService.remove(id);
+  async removePocket(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return await this.moneyPocketService.remove(user.userId, id);
   }
 }

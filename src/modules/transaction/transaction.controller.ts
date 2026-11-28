@@ -6,45 +6,62 @@ import {
   Param,
   Patch,
   Delete,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { TransactionService } from './transaction.service';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from 'src/modules/auth/current-user.decorator';
 
 @Controller('transaction')
 export class TransactionController {
   constructor(private transactionService: TransactionService) {}
 
-  // @UseGuards(LocalAuthGuard)
   @Post('create')
-  login(@Body() createTransactionDto: CreateTransactionDto) {
-    return this.transactionService.createTransaction(createTransactionDto);
+  async createTransaction(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() createTransactionDto: CreateTransactionDto,
+  ) {
+    return await this.transactionService.createTransaction(
+      user.userId,
+      createTransactionDto,
+    );
   }
 
   @Get()
-  async getTransactions() {
-    return await this.transactionService.getTransactions();
+  async getTransactions(@CurrentUser() user: AuthenticatedUser) {
+    return await this.transactionService.getTransactions(user.userId);
   }
 
   @Get(':id')
-  async getTransactionById(@Param('id') id: string) {
-    return await this.transactionService.getTransactionById(id);
+  async getTransactionById(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return await this.transactionService.getTransactionById(user.userId, id);
   }
 
   @Patch(':id')
   async updateTransaction(
-    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateTransactionDto: UpdateTransactionDto,
   ) {
-    const updateResult = await this.transactionService.updateTransaction(
+    return await this.transactionService.updateTransaction(
+      user.userId,
       id,
       updateTransactionDto,
     );
-    return updateResult;
   }
 
   @Delete(':id')
-  async removeTransaction(@Param('id') id: string) {
-    return await this.transactionService.deleteTransaction(id);
+  async removeTransaction(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return await this.transactionService.deleteTransaction(user.userId, id);
   }
 }

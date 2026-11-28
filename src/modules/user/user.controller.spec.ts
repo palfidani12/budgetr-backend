@@ -7,11 +7,13 @@ describe('UserController', () => {
   let userController: UserController;
   const mockUserService = {
     createUser: jest.fn(),
-    findAllUsers: jest.fn(),
     findUser: jest.fn(),
     updateUser: jest.fn(),
     removeUser: jest.fn(),
+    getUserSummary: jest.fn(),
+    getUserTransactions: jest.fn(),
   };
+  const currentUser = { userId: 'user-id', email: 'jani@gmail.com' };
 
   const mockUserDto = {
     firstName: 'Janos',
@@ -28,6 +30,10 @@ describe('UserController', () => {
     }).compile();
 
     userController = module.get<UserController>(UserController);
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
   });
 
   it('should be defined', () => {
@@ -53,81 +59,59 @@ describe('UserController', () => {
     });
   });
 
-  describe('findAll', () => {
-    it('should call findAllUsers function of userService and return result', async () => {
-      mockUserService.findAllUsers.mockResolvedValue([
-        {
-          id: 'user-id',
-          firstName: 'Janos',
-        },
-      ]);
+  describe('me', () => {
+    it('should return the logged-in user', async () => {
+      mockUserService.findUser.mockResolvedValue({ id: 'user-id' });
 
-      expect(await userController.findAll()).toEqual({
-        users: [
-          {
-            id: 'user-id',
-            firstName: 'Janos',
-          },
-        ],
-      });
-      expect(mockUserService.findAllUsers).toHaveBeenCalled();
-    });
-  });
-
-  describe('findOne', () => {
-    it('should call findUser function of userService with id and return result', async () => {
-      mockUserService.findUser.mockResolvedValue({
+      expect(await userController.findMe(currentUser)).toEqual({
         id: 'user-id',
-        firstName: 'Janos',
-      });
-
-      expect(await userController.findOne('user-id')).toEqual({
-        id: 'user-id',
-        firstName: 'Janos',
       });
       expect(mockUserService.findUser).toHaveBeenCalledWith('user-id');
     });
-  });
 
-  describe('update', () => {
-    it('should call updateUser function of userService with id and updateUserDto and return result', async () => {
-      mockUserService.updateUser.mockResolvedValue({
-        msg: 'Updated successfuly',
-      });
+    it('should update the logged-in user', async () => {
+      mockUserService.updateUser.mockResolvedValue({ id: 'user-id' });
 
-      expect(
-        await userController.update('user-id', { firstName: 'Jancsi' }),
-      ).toEqual({
-        msg: 'Updated successfuly',
-      });
+      await userController.updateMe(currentUser, { firstName: 'Jancsi' });
       expect(mockUserService.updateUser).toHaveBeenCalledWith('user-id', {
         firstName: 'Jancsi',
       });
     });
-  });
 
-  describe('remove', () => {
-    it('should call removeUser function of userService with id and return result', async () => {
-      mockUserService.removeUser.mockResolvedValue({
-        deletedAt: 'timestamp',
-        id: 'userId',
-      });
+    it('should delete the logged-in user', async () => {
+      mockUserService.removeUser.mockResolvedValue({ id: 'user-id' });
 
-      expect(await userController.remove('userId')).toEqual({
-        deletedAt: 'timestamp',
-        id: 'userId',
-      });
-      expect(mockUserService.removeUser).toHaveBeenCalledWith('userId');
+      await userController.removeMe(currentUser);
+      expect(mockUserService.removeUser).toHaveBeenCalledWith('user-id');
     });
   });
 
-  describe('getLoggedInUser', () => {
-    it('should call return user field of request provided by the guard', () => {
-      expect(
-        userController.getLoggedInUser({ user: { id: 'sandor' } }),
-      ).toEqual({
-        id: 'sandor',
+  describe('summary', () => {
+    it('should pass the user id and query range to the service', async () => {
+      mockUserService.getUserSummary.mockResolvedValue([]);
+
+      await userController.getUserSummary(currentUser, {
+        from: '2024-01-01T00:00:00Z',
+        to: '2024-01-31T23:59:59Z',
       });
+      expect(mockUserService.getUserSummary).toHaveBeenCalledWith(
+        'user-id',
+        '2024-01-01T00:00:00Z',
+        '2024-01-31T23:59:59Z',
+      );
+    });
+  });
+
+  describe('userTransactions', () => {
+    it("should return the logged-in user's transactions", async () => {
+      mockUserService.getUserTransactions.mockResolvedValue([{ id: 't1' }]);
+
+      expect(await userController.getUserTransactions(currentUser)).toEqual([
+        { id: 't1' },
+      ]);
+      expect(mockUserService.getUserTransactions).toHaveBeenCalledWith(
+        'user-id',
+      );
     });
   });
 });

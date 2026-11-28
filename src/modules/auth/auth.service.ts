@@ -37,7 +37,7 @@ export class AuthService {
     }
 
     try {
-      user = await this.userService.findUserByEmail(props.email);
+      user = await this.userService.findUserByEmailWithPassword(props.email);
     } catch (error) {
       throw new InternalServerErrorException(
         error,
@@ -101,7 +101,7 @@ export class AuthService {
       httpOnly: true,
       secure: true,
       sameSite: 'strict',
-      path: 'auth/refresh',
+      path: '/auth/refresh',
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 
