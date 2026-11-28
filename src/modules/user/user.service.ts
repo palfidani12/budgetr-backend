@@ -11,6 +11,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as argon2 from 'argon2';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
+import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
 
 export type UserSummaryRow = {
   income: number;
@@ -26,6 +27,8 @@ export type UserTransactionRow = {
   name: string;
   vendorName: string;
   transactionTime: string;
+  kind: TransactionKind;
+  transferId: string | null;
   moneyPocketId: string;
   moneyPocketName: string;
 };
@@ -86,6 +89,7 @@ export class UserService {
       user = await this.userRepository.findOne({
         where: { id },
         relations: ['moneyPockets'],
+        order: { moneyPockets: { createdAt: 'ASC' } },
       });
     } catch (error) {
       throw new InternalServerErrorException(
@@ -187,6 +191,10 @@ export class UserService {
           ])
           .where('money_pocket.userId = :userId', { userId })
           .andWhere('money_pocket.deletedAt IS NULL')
+          // Transfers and balance corrections aren't income or spending
+          .andWhere('transaction.kind = :kind', {
+            kind: TransactionKind.REGULAR,
+          })
           .andWhere('transaction.transactionTime BETWEEN :from AND :to', {
             from,
             to,
@@ -222,6 +230,8 @@ export class UserService {
             't.name AS "name"',
             't.vendorName AS "vendorName"',
             't.transactionTime AS "transactionTime"',
+            't.kind AS "kind"',
+            't.transferId AS "transferId"',
             'mp.id AS "moneyPocketId"',
             'mp.name AS "moneyPocketName"',
           ])

@@ -9,6 +9,8 @@ import { TransactionService } from './transaction.service';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
 import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
 import { TransactionCategory } from 'src/database/typeorm-entities/transaction-category.entity';
+import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
+import { TransferService } from './transfer.service';
 
 describe('TransactionService', () => {
   let service: TransactionService;
@@ -37,6 +39,8 @@ describe('TransactionService', () => {
     ),
   };
 
+  const mockTransferService = { deleteTransfer: jest.fn() };
+
   const pocket = { id: 'pocket-1', currency: 'EUR', balance: 100 };
   const createDto = {
     amount: -12.49,
@@ -63,6 +67,7 @@ describe('TransactionService', () => {
           useValue: mockCategoriesRepository,
         },
         { provide: getDataSourceToken(), useValue: mockDataSource },
+        { provide: TransferService, useValue: mockTransferService },
       ],
     }).compile();
 
@@ -106,6 +111,7 @@ describe('TransactionService', () => {
         currency: 'EUR',
         name: 'Lunch',
         vendorName: 'Bistro',
+        kind: TransactionKind.REGULAR,
         transactionTime: '2024-01-10T12:00:00.000Z',
         moneyPocket: { id: 'pocket-1' },
         categories: [],
@@ -215,6 +221,19 @@ describe('TransactionService', () => {
       expect(mockManager.increment).not.toHaveBeenCalled();
     });
 
+    it('should refuse to change the amount of a transfer leg', async () => {
+      mockTransactionRepository.findOne.mockResolvedValue({
+        ...existing(),
+        kind: TransactionKind.TRANSFER,
+        transferId: 'transfer-1',
+      });
+
+      await expect(
+        service.updateTransaction(userId, 'tx-1', { amount: -5 }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockManager.save).not.toHaveBeenCalled();
+    });
+
     it('should accept an amount of zero', async () => {
       mockTransactionRepository.findOne.mockResolvedValue(existing());
 
@@ -248,6 +267,25 @@ describe('TransactionService', () => {
         'balance',
         12.49,
       );
+    });
+
+    it('should delete the whole transfer when deleting one of its legs', async () => {
+      mockTransactionRepository.findOne.mockResolvedValue({
+        id: 'tx-1',
+        amount: -50,
+        kind: TransactionKind.TRANSFER,
+        transferId: 'transfer-1',
+        moneyPocket: { id: 'pocket-1' },
+      });
+      mockTransferService.deleteTransfer.mockResolvedValue([]);
+
+      await service.deleteTransaction(userId, 'tx-1');
+
+      expect(mockTransferService.deleteTransfer).toHaveBeenCalledWith(
+        userId,
+        'transfer-1',
+      );
+      expect(mockManager.softRemove).not.toHaveBeenCalled();
     });
 
     it("should refuse to delete another user's transaction", async () => {

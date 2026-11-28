@@ -36,6 +36,12 @@ export class MoneyPocketController {
     return await this.moneyPocketService.findAll(user.userId);
   }
 
+  // Declared before :id so "netWorth" isn't parsed as a pocket id
+  @Get('netWorth')
+  async getNetWorth(@CurrentUser() user: AuthenticatedUser) {
+    return await this.moneyPocketService.getNetWorth(user.userId);
+  }
+
   @Get(':id')
   async findOneById(
     @CurrentUser() user: AuthenticatedUser,

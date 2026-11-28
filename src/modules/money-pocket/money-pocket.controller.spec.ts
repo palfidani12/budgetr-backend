@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { MoneyPocketController } from './money-pocket.controller';
 import { MoneyPocketService } from './money-pocket.service';
 import { UpdateMoneyPocketDto } from './dto/update-money-pocket.dto';
+import { PocketType } from 'src/database/enums/pocket-type.enum';
 
 describe('MoneyPocketController', () => {
   let controller: MoneyPocketController;
@@ -18,7 +19,7 @@ describe('MoneyPocketController', () => {
     startBalance: 100,
     currency: 'HUF',
     pocketName: 'Erste bankszamla',
-    pocketType: 'bankAccount',
+    pocketType: PocketType.CHECKING,
     iconUrl: '',
   };
   const user = {

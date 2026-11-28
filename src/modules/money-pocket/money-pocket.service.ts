@@ -10,6 +10,58 @@ import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
 import { DataSource, Repository } from 'typeorm';
 import { User } from 'src/database/typeorm-entities/user.entity';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
+import { PocketType } from 'src/database/enums/pocket-type.enum';
+import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
+import { ExchangeRateService } from 'src/modules/exchange-rate/exchange-rate.service';
+import { roundMoney } from 'src/modules/transaction/pocket-balance';
+
+export type NetWorth = {
+  baseCurrency: string;
+  /** Sum of every convertible pocket in baseCurrency (liabilities are negative). */
+  total: number;
+  /** Sum of the positive balances. */
+  assets: number;
+  /** Sum of the negative balances (a negative number). */
+  liabilities: number;
+  /** Publication date of the rates used, or null when none were available. */
+  ratesDate: string | null;
+  /** Currencies held that couldn't be converted and are missing from the totals. */
+  unconvertedCurrencies: string[];
+  /** Native (unconverted) totals per currency. */
+  byCurrency: { currency: string; balance: number }[];
+  /** Converted totals per pocket type. */
+  byType: { type: PocketType; total: number }[];
+  pockets: {
+    id: string;
+    name: string;
+    type: PocketType;
+    currency: string;
+    balance: number;
+    /** null when the pocket's currency couldn't be converted. */
+    convertedBalance: number | null;
+  }[];
+};
+
+type TypeSpecificFields = Pick<
+  MoneyPocket,
+  'creditLimit' | 'goalAmount' | 'goalDeadline' | 'loanAmount'
+>;
+
+/**
+ * Keeps only the optional fields that make sense for the pocket's type, so
+ * e.g. a savings goal doesn't linger after a pocket is changed to cash.
+ */
+const fieldsForType = (
+  type: PocketType,
+  fields: TypeSpecificFields,
+): TypeSpecificFields => ({
+  creditLimit:
+    type === PocketType.CREDIT_CARD ? (fields.creditLimit ?? null) : null,
+  goalAmount: type === PocketType.SAVINGS ? (fields.goalAmount ?? null) : null,
+  goalDeadline:
+    type === PocketType.SAVINGS ? (fields.goalDeadline ?? null) : null,
+  loanAmount: type === PocketType.LOAN ? (fields.loanAmount ?? null) : null,
+});
 
 @Injectable()
 export class MoneyPocketService {
@@ -20,6 +72,7 @@ export class MoneyPocketService {
     private userRepository: Repository<User>,
     @InjectDataSource()
     private dataSource: DataSource,
+    private exchangeRateService: ExchangeRateService,
   ) {}
 
   async create(userId: string, createMoneyPocketDto: CreateMoneyPocketDto) {
@@ -44,6 +97,12 @@ export class MoneyPocketService {
         name: createMoneyPocketDto.pocketName,
         type: createMoneyPocketDto.pocketType,
         iconUrl: createMoneyPocketDto.iconUrl,
+        ...fieldsForType(createMoneyPocketDto.pocketType, {
+          creditLimit: createMoneyPocketDto.creditLimit ?? null,
+          goalAmount: createMoneyPocketDto.goalAmount ?? null,
+          goalDeadline: createMoneyPocketDto.goalDeadline ?? null,
+          loanAmount: createMoneyPocketDto.loanAmount ?? null,
+        }),
         user,
       });
 
@@ -74,6 +133,86 @@ export class MoneyPocketService {
         'Error while retrieving pockets',
       );
     }
+  }
+
+  /** All pockets added up in the user's base currency. */
+  async getNetWorth(userId: string): Promise<NetWorth> {
+    const [user, pockets, rates] = await Promise.all([
+      this.userRepository.findOneBy({ id: userId }),
+      this.findAll(userId),
+      this.exchangeRateService.getRates(),
+    ]);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    const baseCurrency = user.baseCurrency;
+
+    const converted = pockets.map((pocket) => {
+      const value =
+        pocket.currency === baseCurrency
+          ? pocket.balance
+          : rates
+            ? this.exchangeRateService.convert(
+                pocket.balance,
+                pocket.currency,
+                baseCurrency,
+                rates,
+              )
+            : null;
+      return {
+        id: pocket.id,
+        name: pocket.name,
+        type: pocket.type,
+        currency: pocket.currency,
+        balance: pocket.balance,
+        convertedBalance: value === null ? null : roundMoney(value),
+      };
+    });
+
+    const sum = (values: number[]) =>
+      roundMoney(values.reduce((total, value) => total + value, 0));
+    const convertible = converted
+      .map((pocket) => pocket.convertedBalance)
+      .filter((value): value is number => value !== null);
+
+    const byCurrency = new Map<string, number>();
+    const byType = new Map<PocketType, number>();
+    for (const pocket of converted) {
+      byCurrency.set(
+        pocket.currency,
+        (byCurrency.get(pocket.currency) ?? 0) + pocket.balance,
+      );
+      if (pocket.convertedBalance !== null) {
+        byType.set(
+          pocket.type,
+          (byType.get(pocket.type) ?? 0) + pocket.convertedBalance,
+        );
+      }
+    }
+
+    return {
+      baseCurrency,
+      total: sum(convertible),
+      assets: sum(convertible.filter((value) => value > 0)),
+      liabilities: sum(convertible.filter((value) => value < 0)),
+      ratesDate: rates?.date ?? null,
+      unconvertedCurrencies: [
+        ...new Set(
+          converted
+            .filter((pocket) => pocket.convertedBalance === null)
+            .map((pocket) => pocket.currency),
+        ),
+      ],
+      byCurrency: [...byCurrency].map(([currency, balance]) => ({
+        currency,
+        balance: roundMoney(balance),
+      })),
+      byType: [...byType].map(([type, total]) => ({
+        type,
+        total: roundMoney(total),
+      })),
+      pockets: converted,
+    };
   }
 
   /** Throws NotFoundException unless the pocket exists and belongs to userId. */
@@ -112,11 +251,28 @@ export class MoneyPocketService {
     if (updateMoneyPocketDto.pocketType) {
       moneyPocket.type = updateMoneyPocketDto.pocketType;
     }
+    // undefined = leave as is, null = clear
+    const pick = <K extends keyof TypeSpecificFields>(key: K) =>
+      updateMoneyPocketDto[key] !== undefined
+        ? (updateMoneyPocketDto[key] as TypeSpecificFields[K])
+        : moneyPocket[key];
+    Object.assign(
+      moneyPocket,
+      fieldsForType(moneyPocket.type, {
+        creditLimit: pick('creditLimit'),
+        goalAmount: pick('goalAmount'),
+        goalDeadline: pick('goalDeadline'),
+        loanAmount: pick('loanAmount'),
+      }),
+    );
 
-    // Save only the pocket's own columns, not the relations loaded by findOne
+    // Save only the pocket's own columns, not the relations loaded by findOne.
+    // The balance is left out too: it only changes through increments, so a
+    // stale value here can't overwrite a transaction saved in the meantime.
     const pocketFields: Partial<MoneyPocket> = { ...moneyPocket };
     delete pocketFields.transactions;
     delete pocketFields.recurringTransactions;
+    delete pocketFields.balance;
 
     try {
       return await this.dataSource.transaction(async (manager) => {
@@ -125,21 +281,31 @@ export class MoneyPocketService {
           updatedBalance !== undefined &&
           updatedBalance !== moneyPocket.balance
         ) {
+          // Round to cents to avoid floating point noise like 0.30000000000000004
+          const delta =
+            Math.round((updatedBalance - moneyPocket.balance) * 100) / 100;
           const adjustmentTransaction = manager.create(Transaction, {
-            // Round to cents to avoid floating point noise like 0.30000000000000004
-            amount:
-              Math.round((updatedBalance - moneyPocket.balance) * 100) / 100,
+            amount: delta,
             currency: moneyPocket.currency,
             name: 'User adjustment',
             vendorName: '',
+            kind: TransactionKind.ADJUSTMENT,
             transactionTime: new Date().toISOString(),
             moneyPocket: { id: moneyPocket.id },
           });
           await manager.save(adjustmentTransaction);
-          pocketFields.balance = updatedBalance;
+          await manager.increment(
+            MoneyPocket,
+            { id: moneyPocket.id },
+            'balance',
+            delta,
+          );
         }
 
-        return await manager.save(MoneyPocket, pocketFields);
+        await manager.save(MoneyPocket, pocketFields);
+        return await manager.findOneByOrFail(MoneyPocket, {
+          id: moneyPocket.id,
+        });
       });
     } catch (error) {
       throw new InternalServerErrorException(

@@ -1,5 +1,6 @@
 import {
   IsEmail,
+  IsISO4217CurrencyCode,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -25,4 +26,9 @@ export class CreateUserDto {
 
   @IsNotEmpty()
   readonly country: string;
+
+  /** Currency that net worth is shown in. Defaults to EUR. */
+  @IsOptional()
+  @IsISO4217CurrencyCode()
+  readonly baseCurrency?: string;
 }

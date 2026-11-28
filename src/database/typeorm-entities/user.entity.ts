@@ -1,7 +1,5 @@
 import { Base } from './base.entity';
 import { Column, Entity, OneToMany } from 'typeorm';
-import { LoanPocket } from './loan-pocket.entity';
-import { SavingPocket } from './saving-pocket.entity';
 import { StockPosession } from './stock-posession.entity';
 import { CryptoPosession } from './crypto-posession.entity';
 import { MoneyPocket } from './money-pocket.entity';
@@ -26,11 +24,9 @@ export class User extends Base {
   @Column()
   country: string;
 
-  @OneToMany(() => LoanPocket, (loanPocket) => loanPocket.user)
-  loanPockets: LoanPocket[];
-
-  @OneToMany(() => SavingPocket, (savingPocket) => savingPocket.user)
-  savingPockets: SavingPocket[];
+  /** Currency that totals across pockets (net worth) are converted to. */
+  @Column({ length: 3, default: 'EUR' })
+  baseCurrency: string;
 
   @OneToMany(() => StockPosession, (stockPosession) => stockPosession.user)
   stockPosessions: StockPosession[];

@@ -1,10 +1,8 @@
 import { join } from 'path';
 import { DataSourceOptions } from 'typeorm';
 import { CryptoPosession } from './typeorm-entities/crypto-posession.entity';
-import { LoanPocket } from './typeorm-entities/loan-pocket.entity';
 import { MoneyPocket } from './typeorm-entities/money-pocket.entity';
 import { RecurringTransaction } from './typeorm-entities/recurring-transaction.entity';
-import { SavingPocket } from './typeorm-entities/saving-pocket.entity';
 import { StockPosession } from './typeorm-entities/stock-posession.entity';
 import { TransactionCategory } from './typeorm-entities/transaction-category.entity';
 import { Transaction } from './typeorm-entities/transaction.entity';
@@ -26,10 +24,8 @@ export const buildTypeOrmOptions = (): DataSourceOptions => ({
   database: process.env.DATABASE_NAME,
   entities: [
     CryptoPosession,
-    LoanPocket,
     MoneyPocket,
     RecurringTransaction,
-    SavingPocket,
     StockPosession,
     TransactionCategory,
     Transaction,

@@ -4,6 +4,12 @@ import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
 import { User } from 'src/database/typeorm-entities/user.entity';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
+import { PocketType } from 'src/database/enums/pocket-type.enum';
+import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
+import {
+  ExchangeRates,
+  ExchangeRateService,
+} from 'src/modules/exchange-rate/exchange-rate.service';
 import {
   InternalServerErrorException,
   NotFoundException,
@@ -25,6 +31,19 @@ describe('MoneyPocketService', () => {
   const mockManager = {
     create: jest.fn(),
     save: jest.fn(),
+    increment: jest.fn(),
+    findOneByOrFail: jest.fn(),
+  };
+  const rates: ExchangeRates = {
+    date: '2024-01-01',
+    rates: { EUR: 1, HUF: 400, USD: 1.1 },
+  };
+  const realExchangeRateService = new ExchangeRateService({} as never);
+  const mockExchangeRateService = {
+    getRates: jest.fn(),
+    convert: jest.fn((...args: Parameters<ExchangeRateService['convert']>) =>
+      realExchangeRateService.convert(...args),
+    ),
   };
   const mockDataSource = {
     transaction: jest.fn(
@@ -37,7 +56,7 @@ describe('MoneyPocketService', () => {
     startBalance: 100,
     currency: 'HUF',
     pocketName: 'Erste bankszamla',
-    pocketType: 'bankAccount',
+    pocketType: PocketType.CHECKING,
     iconUrl: '',
   };
 
@@ -57,6 +76,7 @@ describe('MoneyPocketService', () => {
           provide: getDataSourceToken(),
           useValue: mockDataSource,
         },
+        { provide: ExchangeRateService, useValue: mockExchangeRateService },
       ],
     }).compile();
 
@@ -123,6 +143,10 @@ describe('MoneyPocketService', () => {
         name: mockCreateMoneyPocketDto.pocketName,
         type: mockCreateMoneyPocketDto.pocketType,
         iconUrl: mockCreateMoneyPocketDto.iconUrl,
+        creditLimit: null,
+        goalAmount: null,
+        goalDeadline: null,
+        loanAmount: null,
         user: { id: userId },
       });
     });
@@ -180,12 +204,39 @@ describe('MoneyPocketService', () => {
     });
   });
 
+  describe('create with type-specific fields', () => {
+    it('should keep only the fields that belong to the pocket type', async () => {
+      mockUserRepository.findOneBy.mockResolvedValue({ id: userId });
+      mockMoneyPocketRepository.create.mockReturnValue({});
+      mockMoneyPocketRepository.save.mockResolvedValue({});
+
+      await service.create(userId, {
+        ...mockCreateMoneyPocketDto,
+        pocketType: PocketType.SAVINGS,
+        goalAmount: 5000,
+        goalDeadline: '2027-06-30',
+        creditLimit: 1000,
+      });
+
+      expect(mockMoneyPocketRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: PocketType.SAVINGS,
+          goalAmount: 5000,
+          goalDeadline: '2027-06-30',
+          creditLimit: null,
+          loanAmount: null,
+        }),
+      );
+    });
+  });
+
   describe('update', () => {
     const mockUpdatePocketDto = {
       updatedBalance: 200,
       pocketName: 'Sandor',
-      pocketType: 'credit',
+      pocketType: PocketType.CREDIT_CARD,
       iconUrl: 'sajt.com',
+      creditLimit: 1500,
     };
 
     beforeAll(() => {
@@ -211,21 +262,21 @@ describe('MoneyPocketService', () => {
       await expect(
         service.update(userId, 'pocketId', mockUpdatePocketDto),
       ).rejects.toThrow(InternalServerErrorException);
+      expect(mockManager.increment).not.toHaveBeenCalled();
     });
 
-    it('should record the difference as an adjustment transaction and save the pocket', async () => {
+    it('should record the difference as an adjustment and move the balance by it', async () => {
       mockMoneyPocketRepository.findOne.mockResolvedValue({
         id: 'pocketId',
         currency: 'EUR',
         balance: 300,
         name: 'SandorBefore',
+        type: PocketType.CHECKING,
         transactions: [],
         recurringTransactions: [],
       });
       mockManager.create.mockReturnValue({ id: 'updateTransactionId' });
-      mockManager.save
-        .mockResolvedValueOnce({ id: 'transactionId' })
-        .mockResolvedValueOnce({ id: 'updatedPocket' });
+      mockManager.findOneByOrFail.mockResolvedValue({ id: 'updatedPocket' });
 
       await expect(
         service.update(userId, 'pocketId', mockUpdatePocketDto),
@@ -236,20 +287,30 @@ describe('MoneyPocketService', () => {
         currency: 'EUR',
         name: 'User adjustment',
         vendorName: '',
+        kind: TransactionKind.ADJUSTMENT,
         transactionTime: '2024-01-01T00:00:00.000Z',
         moneyPocket: { id: 'pocketId' },
       });
       expect(mockManager.save).toHaveBeenNthCalledWith(1, {
         id: 'updateTransactionId',
       });
-      // Loaded relations are stripped so they aren't re-saved
+      expect(mockManager.increment).toHaveBeenCalledWith(
+        MoneyPocket,
+        { id: 'pocketId' },
+        'balance',
+        -100,
+      );
+      // Relations and the balance itself are not written back
       expect(mockManager.save).toHaveBeenNthCalledWith(2, MoneyPocket, {
-        balance: 200,
         currency: 'EUR',
         iconUrl: 'sajt.com',
         id: 'pocketId',
         name: 'Sandor',
-        type: 'credit',
+        type: PocketType.CREDIT_CARD,
+        creditLimit: 1500,
+        goalAmount: null,
+        goalDeadline: null,
+        loanAmount: null,
       });
     });
 
@@ -258,6 +319,7 @@ describe('MoneyPocketService', () => {
         id: 'pocketId',
         currency: 'EUR',
         balance: 0.1,
+        type: PocketType.CHECKING,
       });
       mockManager.create.mockReturnValue({});
 
@@ -274,18 +336,17 @@ describe('MoneyPocketService', () => {
         id: 'pocketId',
         currency: 'EUR',
         balance: 50,
+        type: PocketType.CHECKING,
       });
       mockManager.create.mockReturnValue({});
 
       await service.update(userId, 'pocketId', { updatedBalance: 0 });
 
-      expect(mockManager.create).toHaveBeenCalledWith(
-        Transaction,
-        expect.objectContaining({ amount: -50 }),
-      );
-      expect(mockManager.save).toHaveBeenLastCalledWith(
+      expect(mockManager.increment).toHaveBeenCalledWith(
         MoneyPocket,
-        expect.objectContaining({ balance: 0 }),
+        { id: 'pocketId' },
+        'balance',
+        -50,
       );
     });
 
@@ -294,6 +355,7 @@ describe('MoneyPocketService', () => {
         id: 'pocketId',
         currency: 'EUR',
         balance: 50,
+        type: PocketType.CHECKING,
       });
 
       await service.update(userId, 'pocketId', {
@@ -302,7 +364,140 @@ describe('MoneyPocketService', () => {
       });
 
       expect(mockManager.create).not.toHaveBeenCalled();
+      expect(mockManager.increment).not.toHaveBeenCalled();
       expect(mockManager.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('should clear a field sent as null and keep fields not sent', async () => {
+      mockMoneyPocketRepository.findOne.mockResolvedValue({
+        id: 'pocketId',
+        currency: 'EUR',
+        balance: 50,
+        type: PocketType.SAVINGS,
+        goalAmount: 1000,
+        goalDeadline: '2027-01-01',
+      });
+
+      await service.update(userId, 'pocketId', { goalDeadline: null });
+
+      expect(mockManager.save).toHaveBeenCalledWith(
+        MoneyPocket,
+        expect.objectContaining({ goalAmount: 1000, goalDeadline: null }),
+      );
+    });
+
+    it('should drop savings fields when the type changes away from savings', async () => {
+      mockMoneyPocketRepository.findOne.mockResolvedValue({
+        id: 'pocketId',
+        currency: 'EUR',
+        balance: 50,
+        type: PocketType.SAVINGS,
+        goalAmount: 1000,
+        goalDeadline: '2027-01-01',
+      });
+
+      await service.update(userId, 'pocketId', { pocketType: PocketType.CASH });
+
+      expect(mockManager.save).toHaveBeenCalledWith(
+        MoneyPocket,
+        expect.objectContaining({
+          type: PocketType.CASH,
+          goalAmount: null,
+          goalDeadline: null,
+        }),
+      );
+    });
+  });
+
+  describe('getNetWorth', () => {
+    const pockets = [
+      {
+        id: 'p1',
+        name: 'Main',
+        type: PocketType.CHECKING,
+        currency: 'HUF',
+        balance: 200000,
+      },
+      {
+        id: 'p2',
+        name: 'Savings',
+        type: PocketType.SAVINGS,
+        currency: 'EUR',
+        balance: 1000,
+      },
+      {
+        id: 'p3',
+        name: 'Visa',
+        type: PocketType.CREDIT_CARD,
+        currency: 'EUR',
+        balance: -250.5,
+      },
+    ];
+
+    beforeEach(() => {
+      mockUserRepository.findOneBy.mockResolvedValue({
+        id: userId,
+        baseCurrency: 'EUR',
+      });
+      mockMoneyPocketRepository.find.mockResolvedValue(pockets);
+    });
+
+    it('should convert every pocket to the base currency and add them up', async () => {
+      mockExchangeRateService.getRates.mockResolvedValue(rates);
+
+      const netWorth = await service.getNetWorth(userId);
+
+      expect(netWorth).toEqual(
+        expect.objectContaining({
+          baseCurrency: 'EUR',
+          // 200000 HUF / 400 = 500 EUR
+          total: 1249.5,
+          assets: 1500,
+          liabilities: -250.5,
+          ratesDate: '2024-01-01',
+          unconvertedCurrencies: [],
+        }),
+      );
+      expect(netWorth.byCurrency).toEqual([
+        { currency: 'HUF', balance: 200000 },
+        { currency: 'EUR', balance: 749.5 },
+      ]);
+      expect(netWorth.byType).toEqual(
+        expect.arrayContaining([
+          { type: PocketType.CHECKING, total: 500 },
+          { type: PocketType.CREDIT_CARD, total: -250.5 },
+        ]),
+      );
+    });
+
+    it('should still total base-currency pockets when rates are unavailable', async () => {
+      mockExchangeRateService.getRates.mockResolvedValue(null);
+
+      const netWorth = await service.getNetWorth(userId);
+
+      expect(netWorth.total).toBe(749.5);
+      expect(netWorth.ratesDate).toBeNull();
+      expect(netWorth.unconvertedCurrencies).toEqual(['HUF']);
+      expect(netWorth.pockets[0].convertedBalance).toBeNull();
+    });
+
+    it('should report currencies the rates do not cover', async () => {
+      mockExchangeRateService.getRates.mockResolvedValue(rates);
+      mockMoneyPocketRepository.find.mockResolvedValue([
+        ...pockets,
+        {
+          id: 'p4',
+          name: 'Dinars',
+          type: PocketType.CASH,
+          currency: 'RSD',
+          balance: 1000,
+        },
+      ]);
+
+      const netWorth = await service.getNetWorth(userId);
+
+      expect(netWorth.unconvertedCurrencies).toEqual(['RSD']);
+      expect(netWorth.total).toBe(1249.5);
     });
   });
 
