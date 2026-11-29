@@ -1,9 +1,10 @@
 import { Base } from './base.entity';
 import { MoneyColumn } from '../money-column';
-import { Column, Entity, Index, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, ManyToOne, OneToOne } from 'typeorm';
 import { MoneyPocket } from './money-pocket.entity';
 import { TransactionCategory } from './transaction-category.entity';
 import { TransactionKind } from '../enums/transaction-kind.enum';
+import { Receipt } from './receipt.entity';
 
 @Entity()
 export class Transaction extends Base {
@@ -40,4 +41,8 @@ export class Transaction extends Base {
     onDelete: 'SET NULL',
   })
   category: TransactionCategory | null;
+
+  /** The scanned receipt this transaction was created from, if any. */
+  @OneToOne(() => Receipt, (receipt) => receipt.transaction)
+  receipt?: Receipt | null;
 }

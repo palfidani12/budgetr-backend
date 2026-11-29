@@ -30,4 +30,9 @@ export class CreateTransactionDto {
   @IsOptional()
   @IsUUID()
   readonly categoryId?: string | null;
+
+  /** A scanned receipt to attach (from POST /receipts/scan). */
+  @IsOptional()
+  @IsUUID()
+  readonly receiptId?: string;
 }

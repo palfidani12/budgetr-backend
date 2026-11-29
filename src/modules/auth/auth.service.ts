@@ -99,7 +99,9 @@ export class AuthService {
 
     res.cookie('refreshToken', refreshToken, {
       httpOnly: true,
-      secure: true,
+      // Browsers drop secure cookies over plain http to anything but localhost,
+      // so COOKIE_SECURE=false is needed to test from a phone on the LAN.
+      secure: process.env.COOKIE_SECURE !== 'false',
       sameSite: 'strict',
       path: '/auth/refresh',
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
@@ -154,7 +156,9 @@ export class AuthService {
   logout(res: Response) {
     res.clearCookie('refreshToken', {
       httpOnly: true,
-      secure: true,
+      // Browsers drop secure cookies over plain http to anything but localhost,
+      // so COOKIE_SECURE=false is needed to test from a phone on the LAN.
+      secure: process.env.COOKIE_SECURE !== 'false',
       sameSite: 'strict',
       path: '/auth/refresh',
     });

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
@@ -14,6 +14,7 @@ import { adjustPocketBalance, roundMoney } from './pocket-balance';
 import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
 import { TransferService } from './transfer.service';
 import { CategoryService } from 'src/modules/category/category.service';
+import { Receipt } from 'src/database/typeorm-entities/receipt.entity';
 
 /**
  * Regular income and spending. Pocket balances are kept in sync through
@@ -26,6 +27,8 @@ export class TransactionService {
     private transactionRepository: Repository<Transaction>,
     @InjectRepository(MoneyPocket)
     private moneyPocketRepository: Repository<MoneyPocket>,
+    @InjectRepository(Receipt)
+    private receiptRepository: Repository<Receipt>,
     @InjectDataSource()
     private dataSource: DataSource,
     private transferService: TransferService,
@@ -53,6 +56,18 @@ export class TransactionService {
       userId,
       props.categoryId,
     );
+    if (props.receiptId) {
+      const receipt = await this.receiptRepository.findOneBy({
+        id: props.receiptId,
+        user: { id: userId },
+        transaction: IsNull(),
+      });
+      if (!receipt) {
+        throw new BadRequestException(
+          'Receipt not found or already attached to a transaction',
+        );
+      }
+    }
 
     try {
       return await this.dataSource.transaction(async (manager) => {
@@ -68,9 +83,27 @@ export class TransactionService {
         });
         const savedTransaction = await manager.save(transaction);
         await adjustPocketBalance(manager, moneyPocket.id, props.amount);
+        if (props.receiptId) {
+          // Only attaches if still unattached, so a double submit can't steal it
+          const attached = await manager
+            .createQueryBuilder()
+            .update(Receipt)
+            .set({ transaction: { id: savedTransaction.id } })
+            .where('id = :id', { id: props.receiptId })
+            .andWhere('"transactionId" IS NULL')
+            .execute();
+          if (!attached.affected) {
+            throw new BadRequestException(
+              'Receipt is already attached to a transaction',
+            );
+          }
+        }
         return savedTransaction;
       });
     } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
       throw new InternalServerErrorException(
         error,
         'Error while creating transaction',

@@ -34,6 +34,8 @@ export type UserTransactionRow = {
   categoryName: string | null;
   categoryIcon: string | null;
   categoryColor: string | null;
+  /** The scanned receipt attached to this transaction, if any. */
+  receiptId: string | null;
   moneyPocketId: string;
   moneyPocketName: string;
 };
@@ -239,6 +241,7 @@ export class UserService {
           .createQueryBuilder('t')
           .innerJoin('t.moneyPocket', 'mp')
           .leftJoin('t.category', 'c')
+          .leftJoin('t.receipt', 'r')
           .select([
             't.id AS "id"',
             't.createdAt AS "createdAt"',
@@ -253,6 +256,7 @@ export class UserService {
             'c.name AS "categoryName"',
             'c.icon AS "categoryIcon"',
             'c.color AS "categoryColor"',
+            'r.id AS "receiptId"',
             'mp.id AS "moneyPocketId"',
             'mp.name AS "moneyPocketName"',
           ])

@@ -6,6 +6,23 @@
 2. Start Postgres (the local setup uses the `budgetr-postgres` Docker container on port 8080).
 3. `npm run start:dev`. Pending migrations are applied automatically on startup.
 
+## Receipt scanning
+
+Receipt photos are read by Claude (`claude-opus-5-5`, vision + structured output) in
+`src/modules/receipt/receipt-scanner.service.ts`.
+
+- Set `ANTHROPIC_API_KEY` in `.env`. Without it the app runs normally and `POST /receipts/scan` returns 503.
+- The frontend shrinks photos to 1568px on the long edge before uploading (what Claude reads anyway),
+  so a scan is roughly 2-3K input tokens; expect around a few cents per receipt.
+- The photo is sent to Anthropic's API and stored in the `receipt` table (`bytea`) so it can be viewed later.
+- Model output is never trusted as-is: currencies, dates and category ids are validated, and the category
+  last used for the same merchant replaces the model's guess.
+
+**Trying it from a phone:** the phone must reach both servers on your LAN. Run the frontend with
+`npm run dev -- --host`, set the frontend's `VITE_BACKEND_BASE_URL` to `http://<your-computer-ip>:3000`,
+and in this `.env` set `FRONTEND_ORIGIN=http://<your-computer-ip>:5173` and `COOKIE_SECURE=false`
+(browsers drop secure cookies over plain http). Put them back afterwards.
+
 ## Database migrations
 
 The schema is managed by TypeORM migrations in `src/database/migrations`; `synchronize` is off.
@@ -73,7 +90,7 @@ Base URL: `http://localhost:3000`. 🔓 = public, everything else needs a token.
 
 ### Transaction (`/transaction`)
 
-- `POST /transaction/create` - create transaction `{ amount, transactionName, vendorName?, transactionTime, moneyPocketId, categoryId? }`
+- `POST /transaction/create` - create transaction `{ amount, transactionName, vendorName?, transactionTime, moneyPocketId, categoryId?, receiptId? }`
 - `GET /transaction` - list the user's transactions
 - `GET /transaction/:id` - get transaction by id
 - `PATCH /transaction/:id` - update transaction
@@ -91,6 +108,15 @@ The amount of a transfer leg can't be changed with `PATCH`; delete and recreate 
 - `GET /category/spending?from=<ISO>&to=<ISO>` - regular transactions grouped by top-level category,
   converted to the base currency, split into `expenses` and `income`
 - `GET /category/suggest?vendorName=` - the category last used for that vendor, or `null`
+
+### Receipts (`/receipts`)
+
+- `POST /receipts/scan` - `multipart/form-data` with the photo in `image` (JPEG, PNG, WebP or GIF, under 5 MB).
+  Returns `{ receiptId, extraction, categorySource }` for the user to review; nothing is saved as a transaction
+- `GET /receipts/:id` - what was read and which transaction it's attached to
+- `GET /receipts/:id/image` - the stored photo
+
+Save the reviewed transaction with `POST /transaction/create` and `receiptId` to attach the receipt.
 
 ### Transfer (`/transfer`)
 

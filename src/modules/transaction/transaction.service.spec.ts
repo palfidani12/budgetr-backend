@@ -9,6 +9,7 @@ import { TransactionService } from './transaction.service';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
 import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
 import { CategoryService } from 'src/modules/category/category.service';
+import { Receipt } from 'src/database/typeorm-entities/receipt.entity';
 import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
 import { TransferService } from './transfer.service';
 
@@ -36,6 +37,16 @@ describe('TransactionService', () => {
     ),
   };
   const mockManager = {
+    createQueryBuilder: jest.fn(() => {
+      const qb = {
+        update: () => qb,
+        set: () => qb,
+        where: () => qb,
+        andWhere: () => qb,
+        execute: receiptUpdate.execute,
+      };
+      return qb;
+    }),
     create: jest.fn(),
     save: jest.fn(),
     softRemove: jest.fn(),
@@ -49,6 +60,8 @@ describe('TransactionService', () => {
   };
 
   const mockTransferService = { deleteTransfer: jest.fn() };
+  const mockReceiptRepository = { findOneBy: jest.fn() };
+  const receiptUpdate = { execute: jest.fn() };
 
   const pocket = { id: 'pocket-1', currency: 'EUR', balance: 100 };
   const createDto = {
@@ -72,6 +85,10 @@ describe('TransactionService', () => {
           useValue: mockMoneyPocketRepository,
         },
         { provide: CategoryService, useValue: mockCategoryService },
+        {
+          provide: getRepositoryToken(Receipt),
+          useValue: mockReceiptRepository,
+        },
         { provide: getDataSourceToken(), useValue: mockDataSource },
         { provide: TransferService, useValue: mockTransferService },
       ],
@@ -151,6 +168,48 @@ describe('TransactionService', () => {
         Transaction,
         expect.objectContaining({ category: { id: 'category-1' } }),
       );
+    });
+
+    it('should attach a scanned receipt the user owns', async () => {
+      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
+      mockReceiptRepository.findOneBy.mockResolvedValue({ id: 'receipt-1' });
+      receiptUpdate.execute.mockResolvedValue({ affected: 1 });
+
+      await service.createTransaction(userId, {
+        ...createDto,
+        receiptId: 'receipt-1',
+      });
+
+      expect(mockReceiptRepository.findOneBy).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'receipt-1', user: { id: userId } }),
+      );
+      expect(receiptUpdate.execute).toHaveBeenCalled();
+    });
+
+    it("should reject a receipt that isn't the user's or is already used", async () => {
+      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
+      mockReceiptRepository.findOneBy.mockResolvedValue(null);
+
+      await expect(
+        service.createTransaction(userId, {
+          ...createDto,
+          receiptId: 'receipt-1',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('should roll back if the receipt was attached in the meantime', async () => {
+      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
+      mockReceiptRepository.findOneBy.mockResolvedValue({ id: 'receipt-1' });
+      receiptUpdate.execute.mockResolvedValue({ affected: 0 });
+
+      await expect(
+        service.createTransaction(userId, {
+          ...createDto,
+          receiptId: 'receipt-1',
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('should default a missing vendor name to an empty string', async () => {
