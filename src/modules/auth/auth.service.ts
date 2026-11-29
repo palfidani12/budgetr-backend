@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   InternalServerErrorException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -21,6 +22,8 @@ type LoginProps = {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private userService: UserService,
     private jwtService: JwtService,
@@ -46,7 +49,18 @@ export class AuthService {
     }
 
     if (!user) {
-      throw new UnauthorizedException('User not found');
+      // Same message as a wrong password, so emails can't be probed
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    if (!user.password?.startsWith('$argon2')) {
+      // Stored without hashing (possible with an old version of the user
+      // update endpoint). It can't be verified; reset it with
+      // `npm run user:set-password`.
+      this.logger.warn(
+        `User ${user.id} has an unhashed password and cannot log in until it is reset`,
+      );
+      return null;
     }
 
     try {

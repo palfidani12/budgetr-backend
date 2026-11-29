@@ -68,7 +68,9 @@ describe('AuthService', () => {
 
     it('should call userService with correct email', async () => {
       jest.spyOn(argon2, 'verify').mockResolvedValue(false);
-      findUserByEmailMock.mockResolvedValue({ password: 'asdasd' });
+      findUserByEmailMock.mockResolvedValue({
+        password: '$argon2id$v=19$mock',
+      });
       await authService.validateUser(mockValidateUserProps);
       expect(findUserByEmailMock).toHaveBeenCalledTimes(1);
       expect(findUserByEmailMock).toHaveBeenCalledWith(
@@ -85,7 +87,9 @@ describe('AuthService', () => {
 
     it('should throw 505 if there is an error during the validation of the token', async () => {
       jest.spyOn(argon2, 'verify').mockRejectedValue(Error);
-      findUserByEmailMock.mockResolvedValue({ password: 'asdasd' });
+      findUserByEmailMock.mockResolvedValue({
+        password: '$argon2id$v=19$mock',
+      });
       await expect(
         authService.validateUser(mockValidateUserProps),
       ).rejects.toThrow(InternalServerErrorException);
@@ -94,7 +98,7 @@ describe('AuthService', () => {
     it('should return the user without the password hash, if the verification is correct', async () => {
       jest.spyOn(argon2, 'verify').mockResolvedValue(true);
       findUserByEmailMock.mockResolvedValue({
-        password: 'asdasd',
+        password: '$argon2id$v=19$m=65536,t=3,p=4$mock',
         id: 'sandor',
       });
 
@@ -103,10 +107,23 @@ describe('AuthService', () => {
       });
     });
 
+    it('should reject an account whose password was stored without hashing', async () => {
+      const verify = jest.spyOn(argon2, 'verify');
+      findUserByEmailMock.mockResolvedValue({
+        id: 'u1',
+        password: 'plain-text',
+      });
+
+      await expect(
+        authService.validateUser(mockValidateUserProps),
+      ).resolves.toBeNull();
+      expect(verify).not.toHaveBeenCalled();
+    });
+
     it('should return null if the verification is unsuccessful', async () => {
       const verifySpy = jest.spyOn(argon2, 'verify').mockResolvedValue(false);
       findUserByEmailMock.mockResolvedValue({
-        password: 'asdasd',
+        password: '$argon2id$v=19$m=65536,t=3,p=4$mock',
         id: 'sandor',
       });
 
@@ -114,7 +131,7 @@ describe('AuthService', () => {
         null,
       );
       expect(verifySpy).toHaveBeenCalledWith(
-        'asdasd',
+        '$argon2id$v=19$m=65536,t=3,p=4$mock',
         mockValidateUserProps.givenPassword,
         {
           secret: Buffer.from('mockedSecret'),

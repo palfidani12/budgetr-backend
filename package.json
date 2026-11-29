@@ -23,7 +23,8 @@
     "migration:create": "typeorm migration:create",
     "migration:run": "npm run typeorm -- migration:run",
     "migration:revert": "npm run typeorm -- migration:revert",
-    "migration:show": "npm run typeorm -- migration:show"
+    "migration:show": "npm run typeorm -- migration:show",
+    "user:set-password": "ts-node -r tsconfig-paths/register src/scripts/set-password.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
