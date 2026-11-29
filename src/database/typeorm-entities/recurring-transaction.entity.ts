@@ -1,6 +1,6 @@
 import { Base } from './base.entity';
 import { MoneyColumn } from '../money-column';
-import { Column, Entity, JoinTable, ManyToMany, ManyToOne } from 'typeorm';
+import { Column, Entity, ManyToOne } from 'typeorm';
 import { MoneyPocket } from './money-pocket.entity';
 import { TransactionCategory } from './transaction-category.entity';
 
@@ -30,7 +30,9 @@ export class RecurringTransaction extends Base {
   )
   moneyPocket: MoneyPocket;
 
-  @ManyToMany(() => TransactionCategory)
-  @JoinTable()
-  categories: TransactionCategory[];
+  @ManyToOne(() => TransactionCategory, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  category: TransactionCategory | null;
 }

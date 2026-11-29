@@ -4,7 +4,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { UserService } from './user.service';
 import { Repository } from 'typeorm';
 import { User } from '../../database/typeorm-entities/user.entity';
-import { getRepositoryToken } from '@nestjs/typeorm';
+import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
+import { CategoryService } from 'src/modules/category/category.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import {
   ConflictException,
@@ -39,6 +40,14 @@ describe('UserService', () => {
   };
 
   const mockTransactionRepository = {};
+  const mockManager = { create: jest.fn(), save: jest.fn() };
+  const mockDataSource = {
+    transaction: jest.fn(
+      (work: (manager: typeof mockManager) => Promise<unknown>) =>
+        work(mockManager),
+    ),
+  };
+  const mockCategoryService = { seedDefaults: jest.fn() };
 
   beforeAll(async () => {
     module = await Test.createTestingModule({
@@ -52,6 +61,8 @@ describe('UserService', () => {
           provide: getRepositoryToken(Transaction),
           useValue: mockTransactionRepository,
         },
+        { provide: getDataSourceToken(), useValue: mockDataSource },
+        { provide: CategoryService, useValue: mockCategoryService },
       ],
     }).compile();
   });
@@ -63,6 +74,9 @@ describe('UserService', () => {
     repository = module.get<Repository<User>>(getRepositoryToken(User));
     jest.spyOn(argon2, 'hash').mockClear();
     Object.values(mockUserRepository).forEach((fn) => fn.mockReset());
+    mockManager.create.mockReset();
+    mockManager.save.mockReset();
+    mockCategoryService.seedDefaults.mockReset();
   });
 
   it('should be defined', () => {
@@ -93,24 +107,33 @@ describe('UserService', () => {
       );
     });
 
-    it('should throw error if user creation fails', async () => {
-      mockUserRepository.create.mockRejectedValue(new Error());
-      await expect(userService.createUser(createUserDto)).rejects.toThrow(
-        InternalServerErrorException,
-      );
-    });
-
     it('should throw error if user save fails', async () => {
-      mockUserRepository.save.mockRejectedValue(new Error());
+      jest.spyOn(argon2, 'hash').mockResolvedValue('hashedPassword');
+      mockManager.save.mockRejectedValue(new Error());
+      await expect(userService.createUser(createUserDto)).rejects.toThrow(
+        InternalServerErrorException,
+      );
+      expect(mockCategoryService.seedDefaults).not.toHaveBeenCalled();
+    });
+
+    it('should fail (and roll back the user) if seeding categories fails', async () => {
+      jest.spyOn(argon2, 'hash').mockResolvedValue('hashedPassword');
+      mockManager.create.mockImplementation((_entity, user: object) => user);
+      mockManager.save.mockImplementation((user: object) => ({
+        ...user,
+        id: 'savedUserId',
+      }));
+      mockCategoryService.seedDefaults.mockRejectedValue(new Error());
+
       await expect(userService.createUser(createUserDto)).rejects.toThrow(
         InternalServerErrorException,
       );
     });
 
-    it('should create a user successfully', async () => {
+    it('should create a user with starter categories', async () => {
       jest.spyOn(argon2, 'hash').mockResolvedValue('hashedPassword');
-      mockUserRepository.create.mockImplementation((user) => user);
-      mockUserRepository.save.mockImplementation((user) => ({
+      mockManager.create.mockImplementation((_entity, user: object) => user);
+      mockManager.save.mockImplementation((user: object) => ({
         ...user,
         id: 'savedUserId',
       }));
@@ -127,14 +150,14 @@ describe('UserService', () => {
         ...userDtoWithoutPassword,
       });
 
-      expect(repository.create).toHaveBeenCalledWith({
+      expect(mockManager.create).toHaveBeenCalledWith(User, {
         ...createUserDto,
         password: 'hashedPassword',
       });
-      expect(repository.save).toHaveBeenCalledWith({
-        ...createUserDto,
-        password: 'hashedPassword',
-      });
+      expect(mockCategoryService.seedDefaults).toHaveBeenCalledWith(
+        'savedUserId',
+        mockManager,
+      );
     });
   });
 

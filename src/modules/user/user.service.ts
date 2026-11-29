@@ -7,11 +7,12 @@ import {
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { User } from '../../database/typeorm-entities/user.entity';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
 import * as argon2 from 'argon2';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
 import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
+import { CategoryService } from 'src/modules/category/category.service';
 
 export type UserSummaryRow = {
   income: number;
@@ -29,6 +30,10 @@ export type UserTransactionRow = {
   transactionTime: string;
   kind: TransactionKind;
   transferId: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  categoryIcon: string | null;
+  categoryColor: string | null;
   moneyPocketId: string;
   moneyPocketName: string;
 };
@@ -39,6 +44,9 @@ export class UserService {
     @InjectRepository(User) private userRepository: Repository<User>,
     @InjectRepository(Transaction)
     private transactionRepository: Repository<Transaction>,
+    @InjectDataSource()
+    private dataSource: DataSource,
+    private categoryService: CategoryService,
   ) {}
 
   async createUser(createUserDto: CreateUserDto): Promise<Partial<User>> {
@@ -68,11 +76,19 @@ export class UserService {
     }
 
     try {
-      const user = this.userRepository.create({
-        ...createUserDto,
-        password: hashedPassword,
-      });
-      const savedUser: Partial<User> = await this.userRepository.save(user);
+      // The user and their starter categories are created together
+      const savedUser: Partial<User> = await this.dataSource.transaction(
+        async (manager) => {
+          const user = await manager.save(
+            manager.create(User, {
+              ...createUserDto,
+              password: hashedPassword,
+            }),
+          );
+          await this.categoryService.seedDefaults(user.id, manager);
+          return user;
+        },
+      );
       delete savedUser.password;
       return savedUser;
     } catch (error) {
@@ -222,6 +238,7 @@ export class UserService {
         await this.transactionRepository
           .createQueryBuilder('t')
           .innerJoin('t.moneyPocket', 'mp')
+          .leftJoin('t.category', 'c')
           .select([
             't.id AS "id"',
             't.createdAt AS "createdAt"',
@@ -232,6 +249,10 @@ export class UserService {
             't.transactionTime AS "transactionTime"',
             't.kind AS "kind"',
             't.transferId AS "transferId"',
+            'c.id AS "categoryId"',
+            'c.name AS "categoryName"',
+            'c.icon AS "categoryIcon"',
+            'c.color AS "categoryColor"',
             'mp.id AS "moneyPocketId"',
             'mp.name AS "moneyPocketName"',
           ])

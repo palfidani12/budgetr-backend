@@ -10,6 +10,7 @@ import { UserModule } from './modules/user/user.module';
 import { TransactionModule } from './modules/transaction/transaction.module';
 import { ScheduledTransactionsModule } from './modules/scheduled-transactions/scheduled-transactions.module';
 import { MoneyPocketModule } from './modules/money-pocket/money-pocket.module';
+import { CategoryModule } from './modules/category/category.module';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
 
 @Module({
@@ -26,6 +27,7 @@ import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
     TransactionModule,
     ScheduledTransactionsModule,
     MoneyPocketModule,
+    CategoryModule,
   ],
   providers: [
     AppService,

@@ -6,11 +6,12 @@ import { TransferService } from './transfer.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
 import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
-import { TransactionCategory } from 'src/database/typeorm-entities/transaction-category.entity';
+import { CategoryModule } from 'src/modules/category/category.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Transaction, MoneyPocket, TransactionCategory]),
+    TypeOrmModule.forFeature([Transaction, MoneyPocket]),
+    CategoryModule,
   ],
   controllers: [TransactionController, TransferController],
   providers: [TransactionService, TransferService],

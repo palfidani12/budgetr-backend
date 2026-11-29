@@ -1,5 +1,4 @@
 import {
-  IsArray,
   IsISO8601,
   IsNotEmpty,
   IsNumber,
@@ -27,8 +26,8 @@ export class CreateTransactionDto {
   @IsUUID()
   readonly moneyPocketId: string;
 
+  /** Omit or send null for uncategorized. */
   @IsOptional()
-  @IsArray()
-  @IsUUID('all', { each: true })
-  readonly categoryIds?: string[];
+  @IsUUID()
+  readonly categoryId?: string | null;
 }

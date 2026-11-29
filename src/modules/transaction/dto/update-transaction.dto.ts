@@ -4,6 +4,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
 } from 'class-validator';
 
 export class UpdateTransactionDto {
@@ -23,4 +24,9 @@ export class UpdateTransactionDto {
   @IsOptional()
   @IsISO8601()
   readonly transactionTime?: string;
+
+  /** Send null to make the transaction uncategorized. */
+  @IsOptional()
+  @IsUUID()
+  readonly categoryId?: string | null;
 }

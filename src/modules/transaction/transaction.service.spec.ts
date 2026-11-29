@@ -8,7 +8,7 @@ import {
 import { TransactionService } from './transaction.service';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
 import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
-import { TransactionCategory } from 'src/database/typeorm-entities/transaction-category.entity';
+import { CategoryService } from 'src/modules/category/category.service';
 import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
 import { TransferService } from './transfer.service';
 
@@ -23,8 +23,17 @@ describe('TransactionService', () => {
   const mockMoneyPocketRepository = {
     findOneBy: jest.fn(),
   };
-  const mockCategoriesRepository = {
-    find: jest.fn(),
+  const mockCategoryService = {
+    resolveForTransaction: jest.fn(
+      (_userId: string, categoryId: string | null | undefined) =>
+        Promise.resolve(
+          categoryId === undefined
+            ? undefined
+            : categoryId === null
+              ? null
+              : { id: categoryId },
+        ),
+    ),
   };
   const mockManager = {
     create: jest.fn(),
@@ -62,10 +71,7 @@ describe('TransactionService', () => {
           provide: getRepositoryToken(MoneyPocket),
           useValue: mockMoneyPocketRepository,
         },
-        {
-          provide: getRepositoryToken(TransactionCategory),
-          useValue: mockCategoriesRepository,
-        },
+        { provide: CategoryService, useValue: mockCategoryService },
         { provide: getDataSourceToken(), useValue: mockDataSource },
         { provide: TransferService, useValue: mockTransferService },
       ],
@@ -114,7 +120,7 @@ describe('TransactionService', () => {
         kind: TransactionKind.REGULAR,
         transactionTime: '2024-01-10T12:00:00.000Z',
         moneyPocket: { id: 'pocket-1' },
-        categories: [],
+        category: null,
       });
       expect(mockManager.increment).toHaveBeenCalledWith(
         MoneyPocket,
@@ -123,8 +129,28 @@ describe('TransactionService', () => {
         -12.49,
       );
       expect(result).toEqual(expect.objectContaining({ id: 'tx-1' }));
-      // No category lookup when no categories were given
-      expect(mockCategoriesRepository.find).not.toHaveBeenCalled();
+      expect(mockCategoryService.resolveForTransaction).toHaveBeenCalledWith(
+        userId,
+        undefined,
+      );
+    });
+
+    it('should file the transaction under a category the user owns', async () => {
+      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
+
+      await service.createTransaction(userId, {
+        ...createDto,
+        categoryId: 'category-1',
+      });
+
+      expect(mockCategoryService.resolveForTransaction).toHaveBeenCalledWith(
+        userId,
+        'category-1',
+      );
+      expect(mockManager.create).toHaveBeenCalledWith(
+        Transaction,
+        expect.objectContaining({ category: { id: 'category-1' } }),
+      );
     });
 
     it('should default a missing vendor name to an empty string', async () => {
@@ -232,6 +258,19 @@ describe('TransactionService', () => {
         service.updateTransaction(userId, 'tx-1', { amount: -5 }),
       ).rejects.toThrow(BadRequestException);
       expect(mockManager.save).not.toHaveBeenCalled();
+    });
+
+    it('should change or clear the category', async () => {
+      mockTransactionRepository.findOne.mockResolvedValue({
+        ...existing(),
+        category: { id: 'old' },
+      });
+
+      await service.updateTransaction(userId, 'tx-1', { categoryId: null });
+
+      expect(mockManager.save).toHaveBeenCalledWith(
+        expect.objectContaining({ category: null }),
+      );
     });
 
     it('should accept an amount of zero', async () => {

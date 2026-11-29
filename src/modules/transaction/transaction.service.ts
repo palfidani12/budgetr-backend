@@ -6,14 +6,14 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
-import { TransactionCategory } from 'src/database/typeorm-entities/transaction-category.entity';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { adjustPocketBalance, roundMoney } from './pocket-balance';
 import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
 import { TransferService } from './transfer.service';
+import { CategoryService } from 'src/modules/category/category.service';
 
 /**
  * Regular income and spending. Pocket balances are kept in sync through
@@ -26,28 +26,19 @@ export class TransactionService {
     private transactionRepository: Repository<Transaction>,
     @InjectRepository(MoneyPocket)
     private moneyPocketRepository: Repository<MoneyPocket>,
-    @InjectRepository(TransactionCategory)
-    private categoriesRepository: Repository<TransactionCategory>,
     @InjectDataSource()
     private dataSource: DataSource,
     private transferService: TransferService,
+    private categoryService: CategoryService,
   ) {}
 
   async createTransaction(userId: string, props: CreateTransactionDto) {
     let moneyPocket: MoneyPocket | null;
-    let transactionCategories: TransactionCategory[];
-
     try {
       moneyPocket = await this.moneyPocketRepository.findOneBy({
         id: props.moneyPocketId,
         user: { id: userId },
       });
-
-      transactionCategories = props.categoryIds?.length
-        ? await this.categoriesRepository.find({
-            where: { id: In(props.categoryIds) },
-          })
-        : [];
     } catch (error) {
       throw new InternalServerErrorException(
         error,
@@ -58,6 +49,10 @@ export class TransactionService {
     if (!moneyPocket) {
       throw new BadRequestException('Money pocket not found with given id');
     }
+    const category = await this.categoryService.resolveForTransaction(
+      userId,
+      props.categoryId,
+    );
 
     try {
       return await this.dataSource.transaction(async (manager) => {
@@ -69,7 +64,7 @@ export class TransactionService {
           kind: TransactionKind.REGULAR,
           transactionTime: props.transactionTime,
           moneyPocket: { id: moneyPocket.id },
-          categories: transactionCategories,
+          category: category ? { id: category.id } : null,
         });
         const savedTransaction = await manager.save(transaction);
         await adjustPocketBalance(manager, moneyPocket.id, props.amount);
@@ -89,7 +84,7 @@ export class TransactionService {
     try {
       transaction = await this.transactionRepository.findOne({
         where: { id, moneyPocket: { user: { id: userId } } },
-        relations: ['moneyPocket', 'categories'],
+        relations: ['moneyPocket', 'category'],
       });
     } catch (error) {
       throw new InternalServerErrorException(
@@ -109,7 +104,7 @@ export class TransactionService {
     try {
       return await this.transactionRepository.find({
         where: { moneyPocket: { user: { id: userId } } },
-        relations: ['moneyPocket', 'categories'],
+        relations: ['moneyPocket', 'category'],
         order: { transactionTime: 'DESC' },
       });
     } catch (error) {
@@ -150,6 +145,13 @@ export class TransactionService {
     }
     if (updateTransactionDto.transactionTime) {
       transaction.transactionTime = updateTransactionDto.transactionTime;
+    }
+    const category = await this.categoryService.resolveForTransaction(
+      userId,
+      updateTransactionDto.categoryId,
+    );
+    if (category !== undefined) {
+      transaction.category = category;
     }
 
     try {

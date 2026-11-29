@@ -32,6 +32,9 @@ the `InitialSchema` migration and treated as already baselined.
   Money owed is a negative balance (a card with €120 spent is -120), so net worth is the sum of balances.
 - **Transaction kinds** (`TransactionKind`): `regular` is income/spending and the only kind
   counted in summaries. `transfer` legs share a `transferId`. `adjustment` records a manual balance correction.
+- **Categories** belong to a user and are at most one level deep (category → subcategories).
+  New users get the starter set in `default-categories.ts`. A transaction has at most one category;
+  `null` means uncategorized.
 - **Exchange rates** come from the ECB via Frankfurter (no key; only currency codes are sent),
   cached in memory for 6 hours. Override the source with `EXCHANGE_RATES_URL`.
 - **Balances:** a pocket's balance is the running total of its transactions. Creating,
@@ -70,13 +73,24 @@ Base URL: `http://localhost:3000`. 🔓 = public, everything else needs a token.
 
 ### Transaction (`/transaction`)
 
-- `POST /transaction/create` - create transaction `{ amount, transactionName, vendorName?, transactionTime, moneyPocketId, categoryIds? }`
+- `POST /transaction/create` - create transaction `{ amount, transactionName, vendorName?, transactionTime, moneyPocketId, categoryId? }`
 - `GET /transaction` - list the user's transactions
 - `GET /transaction/:id` - get transaction by id
 - `PATCH /transaction/:id` - update transaction
 - `DELETE /transaction/:id` - delete transaction (deleting a transfer leg deletes the whole transfer)
 
 The amount of a transfer leg can't be changed with `PATCH`; delete and recreate the transfer.
+
+### Category (`/category`)
+
+- `GET /category` - the user's categories as a tree (top-level with `children`)
+- `POST /category` - create `{ name, icon?, color?, kind?, parentId? }`; subcategories take their parent's kind
+- `PATCH /category/:id` - update; `parentId: null` makes it top-level
+- `DELETE /category/:id?replacementId=` - delete with its subcategories; their transactions move to
+  `replacementId` or become uncategorized
+- `GET /category/spending?from=<ISO>&to=<ISO>` - regular transactions grouped by top-level category,
+  converted to the base currency, split into `expenses` and `income`
+- `GET /category/suggest?vendorName=` - the category last used for that vendor, or `null`
 
 ### Transfer (`/transfer`)
 

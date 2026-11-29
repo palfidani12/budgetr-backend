@@ -1,28 +1,40 @@
 import { Base } from './base.entity';
-import { Column, Entity, ManyToMany, ManyToOne, OneToMany } from 'typeorm';
-import { RecurringTransaction } from './recurring-transaction.entity';
-import { Transaction } from './transaction.entity';
+import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
+import { User } from './user.entity';
+import { CategoryKind } from '../enums/category-kind.enum';
 
+/**
+ * A user's own category. Categories are one level deep at most: a top-level
+ * category (e.g. "Food & Dining") can have subcategories ("Groceries"), but
+ * subcategories can't have their own.
+ */
 @Entity()
 export class TransactionCategory extends Base {
   @Column()
   name: string;
 
-  @Column()
-  description: string;
+  /** An emoji. */
+  @Column({ default: '📦' })
+  icon: string;
 
-  @Column({ nullable: true })
-  iconUrl: string;
+  /** #rrggbb */
+  @Column({ length: 7, default: '#6b7280' })
+  color: string;
 
-  @ManyToOne(() => TransactionCategory, (category) => category.childCategories)
-  parentCategory: TransactionCategory;
+  @Column({ type: 'varchar', default: CategoryKind.EXPENSE })
+  kind: CategoryKind;
+
+  @Index()
+  @ManyToOne(() => User, { nullable: false, onDelete: 'CASCADE' })
+  user: User;
+
+  @ManyToOne(
+    () => TransactionCategory,
+    (category) => category.childCategories,
+    { nullable: true, onDelete: 'SET NULL' },
+  )
+  parentCategory: TransactionCategory | null;
 
   @OneToMany(() => TransactionCategory, (category) => category.parentCategory)
   childCategories: TransactionCategory[];
-
-  @ManyToMany(() => Transaction)
-  transactions: Transaction[];
-
-  @ManyToMany(() => RecurringTransaction)
-  recurringTransactions: RecurringTransaction[];
 }

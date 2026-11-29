@@ -1,13 +1,6 @@
 import { Base } from './base.entity';
 import { MoneyColumn } from '../money-column';
-import {
-  Column,
-  Entity,
-  Index,
-  JoinTable,
-  ManyToMany,
-  ManyToOne,
-} from 'typeorm';
+import { Column, Entity, Index, ManyToOne } from 'typeorm';
 import { MoneyPocket } from './money-pocket.entity';
 import { TransactionCategory } from './transaction-category.entity';
 import { TransactionKind } from '../enums/transaction-kind.enum';
@@ -40,7 +33,11 @@ export class Transaction extends Base {
   @ManyToOne(() => MoneyPocket, (moneyPocket) => moneyPocket.transactions)
   moneyPocket: MoneyPocket;
 
-  @ManyToMany(() => TransactionCategory)
-  @JoinTable()
-  categories: TransactionCategory[];
+  /** null = uncategorized. */
+  @Index()
+  @ManyToOne(() => TransactionCategory, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  category: TransactionCategory | null;
 }
