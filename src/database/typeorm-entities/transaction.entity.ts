@@ -5,6 +5,7 @@ import { MoneyPocket } from './money-pocket.entity';
 import { TransactionCategory } from './transaction-category.entity';
 import { TransactionKind } from '../enums/transaction-kind.enum';
 import { Receipt } from './receipt.entity';
+import { RecurringTransaction } from './recurring-transaction.entity';
 
 @Entity()
 export class Transaction extends Base {
@@ -45,4 +46,11 @@ export class Transaction extends Base {
   /** The scanned receipt this transaction was created from, if any. */
   @OneToOne(() => Receipt, (receipt) => receipt.transaction)
   receipt?: Receipt | null;
+
+  /** The schedule that created this transaction, if any. */
+  @ManyToOne(() => RecurringTransaction, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  recurringTransaction?: RecurringTransaction | null;
 }

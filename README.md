@@ -52,6 +52,12 @@ the `InitialSchema` migration and treated as already baselined.
 - **Categories** belong to a user and are at most one level deep (category → subcategories).
   New users get the starter set in `default-categories.ts`. A transaction has at most one category;
   `null` means uncategorized.
+- **Recurring transactions** are created by `RecurringRunnerService` at startup and every hour.
+  Dates are plain `YYYY-MM-DD` computed from the start date (Jan 31 monthly → Feb 28 → Mar 31), each
+  occurrence is booked at 12:00 UTC, and a schedule is row-locked while it runs so overlapping runs
+  can't double-book. A start date in the past is filled in (at most 366 occurrences per run).
+- **Budgets** are monthly limits per spending category in the base currency; a top-level budget
+  includes its subcategories. Status uses the same numbers as `/category/spending`.
 - **Exchange rates** come from the ECB via Frankfurter (no key; only currency codes are sent),
   cached in memory for 6 hours. Override the source with `EXCHANGE_RATES_URL`.
 - **Balances:** a pocket's balance is the running total of its transactions. Creating,
@@ -125,6 +131,24 @@ Save the reviewed transaction with `POST /transaction/create` and `receiptId` to
   `receivedAmount` (in the destination currency) is required when the currencies differ
 - `DELETE /transfer/:transferId` - delete both legs and reverse the balances
 
-### Scheduled Transactions (`/scheduled-transactions`)
+### Recurring (`/recurring`)
 
-Not implemented yet (Nest scaffold only).
+- `GET /recurring` - the user's schedules
+- `GET /recurring/upcoming?days=30` - occurrences due in the next N days
+- `POST /recurring` - `{ moneyPocketId, amount, name, vendorName?, categoryId?, startDate, endDate?, frequency, interval? }`
+  (`frequency`: daily, weekly, monthly, yearly; negative amount = payment). Anything already due is created immediately
+- `PATCH /recurring/:id` - `amount`, `name`, `vendorName`, `categoryId`, `endDate`, `active` (false pauses; resuming fills in missed dates)
+- `DELETE /recurring/:id` - stop the schedule; transactions it created are kept
+
+### Budgets (`/budget`)
+
+- `GET /budget` - the user's budgets
+- `GET /budget/status?from=<ISO>&to=<ISO>` - spent, remaining, percent and `ok`/`warning`/`over` per budget
+- `POST /budget` - `{ categoryId, amount, alertPercent? }` (one per spending category)
+- `PATCH /budget/:id` - `amount`, `alertPercent`
+- `DELETE /budget/:id`
+
+### Reports (`/report`)
+
+- `GET /report/cashflow?months=6&timeZone=Europe/Budapest` - income, expenses and net per month in the
+  base currency (regular transactions only; other currencies at today's rates)

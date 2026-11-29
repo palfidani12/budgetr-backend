@@ -8,7 +8,10 @@ import { ConfigModule } from '@nestjs/config';
 import { buildTypeOrmOptions } from './database/typeorm.config';
 import { UserModule } from './modules/user/user.module';
 import { TransactionModule } from './modules/transaction/transaction.module';
-import { ScheduledTransactionsModule } from './modules/scheduled-transactions/scheduled-transactions.module';
+import { ScheduleModule } from '@nestjs/schedule';
+import { RecurringModule } from './modules/recurring/recurring.module';
+import { BudgetModule } from './modules/budget/budget.module';
+import { ReportModule } from './modules/report/report.module';
 import { MoneyPocketModule } from './modules/money-pocket/money-pocket.module';
 import { CategoryModule } from './modules/category/category.module';
 import { ReceiptModule } from './modules/receipt/receipt.module';
@@ -26,10 +29,13 @@ import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
     AuthModule,
     UserModule,
     TransactionModule,
-    ScheduledTransactionsModule,
     MoneyPocketModule,
     CategoryModule,
     ReceiptModule,
+    ScheduleModule.forRoot(),
+    RecurringModule,
+    BudgetModule,
+    ReportModule,
   ],
   providers: [
     AppService,

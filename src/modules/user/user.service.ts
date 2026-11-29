@@ -36,6 +36,8 @@ export type UserTransactionRow = {
   categoryColor: string | null;
   /** The scanned receipt attached to this transaction, if any. */
   receiptId: string | null;
+  /** Set when a recurring schedule created this transaction. */
+  recurringTransactionId: string | null;
   moneyPocketId: string;
   moneyPocketName: string;
 };
@@ -257,6 +259,7 @@ export class UserService {
             'c.icon AS "categoryIcon"',
             'c.color AS "categoryColor"',
             'r.id AS "receiptId"',
+            't.recurringTransactionId AS "recurringTransactionId"',
             'mp.id AS "moneyPocketId"',
             'mp.name AS "moneyPocketName"',
           ])
