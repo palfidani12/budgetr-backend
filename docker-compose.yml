@@ -1,0 +1,50 @@
+# Runs the whole app locally: `docker compose up -d`, then open http://localhost:8800.
+# Or double-click budgetr.command. Settings and secrets come from .env next to this file.
+name: budgetr
+
+services:
+  db:
+    # Pinned to one Debian release: a new system library can change text sorting under existing data
+    image: postgres:17-trixie
+    environment:
+      POSTGRES_USER: ${DATABASE_USERNAME}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+      POSTGRES_DB: ${DATABASE_NAME}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+    # Not published: only the API can reach it
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_HOST: db
+      DATABASE_PORT: 5432
+      FRONTEND_ORIGIN: http://localhost:8800
+      # The web container serves the API under /api
+      REFRESH_COOKIE_PATH: /api/auth/refresh
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build: ../budgetr-frontend
+    ports:
+      # 127.0.0.1 only: not reachable from other devices on the network
+      - '127.0.0.1:8800:80'
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  # The data volume the earlier budgetr-postgres container created, reused as is.
+  # Two Postgres containers must never use it at once: keep budgetr-postgres stopped.
+  pgdata:
+    external: true
+    name: 122f4633c6589950dbb36b304f80cbebe358103bf7746c98fa1cb6d7c0012553

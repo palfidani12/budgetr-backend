@@ -20,6 +20,13 @@ type LoginProps = {
   id: string;
 };
 
+/**
+ * Where the browser sends the refresh cookie back. Behind a proxy that serves the
+ * API under a prefix (docker-compose serves it at /api), set REFRESH_COOKIE_PATH.
+ */
+const refreshCookiePath = () =>
+  process.env.REFRESH_COOKIE_PATH ?? '/auth/refresh';
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -117,7 +124,7 @@ export class AuthService {
       // so COOKIE_SECURE=false is needed to test from a phone on the LAN.
       secure: process.env.COOKIE_SECURE !== 'false',
       sameSite: 'strict',
-      path: '/auth/refresh',
+      path: refreshCookiePath(),
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 
@@ -174,7 +181,7 @@ export class AuthService {
       // so COOKIE_SECURE=false is needed to test from a phone on the LAN.
       secure: process.env.COOKIE_SECURE !== 'false',
       sameSite: 'strict',
-      path: '/auth/refresh',
+      path: refreshCookiePath(),
     });
   }
 }
