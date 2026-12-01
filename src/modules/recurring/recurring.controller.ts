@@ -17,10 +17,14 @@ import { CreateRecurringDto } from './dto/create-recurring.dto';
 import { UpcomingQueryDto } from './dto/upcoming-query.dto';
 import { UpdateRecurringDto } from './dto/update-recurring.dto';
 import { RecurringService } from './recurring.service';
+import { RecurringSuggestionService } from './recurring-suggestion.service';
 
 @Controller('recurring')
 export class RecurringController {
-  constructor(private recurringService: RecurringService) {}
+  constructor(
+    private recurringService: RecurringService,
+    private suggestionService: RecurringSuggestionService,
+  ) {}
 
   @Get()
   async findAll(@CurrentUser() user: AuthenticatedUser) {
@@ -34,6 +38,12 @@ export class RecurringController {
     @Query() query: UpcomingQueryDto,
   ) {
     return await this.recurringService.upcoming(user.userId, query.days);
+  }
+
+  /** Repeating payments in the history that have no schedule yet. */
+  @Get('suggestions')
+  async suggestions(@CurrentUser() user: AuthenticatedUser) {
+    return await this.suggestionService.suggest(user.userId);
   }
 
   @Get(':id')
