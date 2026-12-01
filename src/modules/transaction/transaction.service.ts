@@ -15,6 +15,7 @@ import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
 import { TransferService } from './transfer.service';
 import { CategoryService } from 'src/modules/category/category.service';
 import { Receipt } from 'src/database/typeorm-entities/receipt.entity';
+import { randomUUID } from 'crypto';
 
 /**
  * Regular income and spending. Pocket balances are kept in sync through
@@ -108,15 +109,20 @@ export class TransactionService {
         }
 
         const transactions = items.map((props) => {
-          const category = props.categoryId
-            ? categories.get(props.categoryId)
-            : null;
+          const category =
+            props.categoryId && !props.asTransfer
+              ? categories.get(props.categoryId)
+              : null;
           return manager.create(Transaction, {
             amount: props.amount,
             currency: pocketById.get(props.moneyPocketId)!.currency,
             name: props.transactionName,
             vendorName: props.vendorName ?? '',
-            kind: TransactionKind.REGULAR,
+            kind: props.asTransfer
+              ? TransactionKind.TRANSFER
+              : TransactionKind.REGULAR,
+            // A lone side of a transfer; linking can add the other side later
+            ...(props.asTransfer ? { transferId: randomUUID() } : {}),
             transactionTime: props.transactionTime,
             moneyPocket: { id: props.moneyPocketId },
             category: category ? { id: category.id } : null,

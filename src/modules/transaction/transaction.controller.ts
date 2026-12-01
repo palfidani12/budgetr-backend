@@ -43,7 +43,7 @@ export class TransactionController {
       user.userId,
       transactions,
     );
-    return { created: saved.length };
+    return { created: saved.length, ids: saved.map((t) => t.id) };
   }
 
   @Get()

@@ -342,6 +342,36 @@ describe('TransactionService', () => {
     });
   });
 
+  describe('createTransactions as transfers', () => {
+    it('saves a row marked as a transfer as a lone transfer side, without a category', async () => {
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket]);
+      mockManager.create.mockImplementation(
+        (_e: unknown, fields: object) => fields,
+      );
+      mockManager.save.mockImplementation((rows: object) =>
+        Promise.resolve(rows),
+      );
+
+      await service.createTransactions(userId, [
+        { ...createDto, amount: 50, categoryId: 'income', asTransfer: true },
+      ]);
+
+      const [[, fields]] = mockManager.create.mock.calls as [
+        [unknown, { kind: string; transferId: string; category: unknown }],
+      ];
+      expect(fields.kind).toBe(TransactionKind.TRANSFER);
+      expect(fields.transferId).toEqual(expect.any(String));
+      expect(fields.category).toBeNull();
+      // The money still moved, so the balance changes
+      expect(mockManager.increment).toHaveBeenCalledWith(
+        MoneyPocket,
+        { id: 'pocket-1' },
+        'balance',
+        50,
+      );
+    });
+  });
+
   describe('setCategories', () => {
     const updates = [
       { transactionId: 'tx-1', categoryId: 'groceries' },

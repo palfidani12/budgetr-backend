@@ -282,7 +282,7 @@ describe('TransferService', () => {
         date: '2026-11-30',
         rates: {},
       });
-      mockTransactionRepository.find.mockResolvedValue([
+      mockTransactionRepository.find.mockResolvedValueOnce([
         {
           id: 'out',
           amount: -36600,
@@ -296,6 +296,7 @@ describe('TransferService', () => {
           moneyPocket: checking,
         },
       ]);
+      mockTransactionRepository.find.mockResolvedValueOnce([]);
 
       await expect(service.suggestTransfers(userId)).resolves.toEqual({
         ratesDate: '2026-11-30',
@@ -330,6 +331,20 @@ describe('TransferService', () => {
       expect(changes.transferId).toEqual(expect.any(String));
       expect(changes.category).toBeNull();
       expect(mockManager.increment).not.toHaveBeenCalled();
+    });
+
+    it('can pair a regular transaction with a lone side marked as a transfer on import', async () => {
+      mockTransactionRepository.find
+        .mockResolvedValueOnce([found()[0]])
+        .mockResolvedValueOnce([
+          { ...found()[1], kind: TransactionKind.TRANSFER, transferId: 'lone' },
+          { id: 'paired-a', transferId: 'both', moneyPocket: checking },
+          { id: 'paired-b', transferId: 'both', moneyPocket: forint },
+        ]);
+
+      await expect(service.linkTransfers(userId, [pair])).resolves.toEqual({
+        linked: 1,
+      });
     });
 
     it('refuses missing transactions, reused ones and same-account pairs', async () => {

@@ -118,18 +118,48 @@ export class TransferService {
   }
 
   /**
-   * Pairs of the user's regular transactions that look like one transfer:
-   * see matchTransfers. Uses today's ECB rates for different currencies.
+   * Transactions that can become one side of a transfer: regular ones, and
+   * lone transfer sides (marked as a transfer on import before the other
+   * account's statement was in budgetr).
    */
-  async suggestTransfers(userId: string) {
-    const [transactions, rates] = await Promise.all([
+  private async linkable(userId: string, ids?: string[]) {
+    const mine = { moneyPocket: { user: { id: userId } } };
+    const [regular, transfers] = await Promise.all([
       this.transactionRepository.find({
         where: {
+          ...mine,
           kind: TransactionKind.REGULAR,
-          moneyPocket: { user: { id: userId } },
+          ...(ids ? { id: In(ids) } : {}),
         },
         relations: ['moneyPocket'],
       }),
+      this.transactionRepository.find({
+        where: { ...mine, kind: TransactionKind.TRANSFER },
+        relations: ['moneyPocket'],
+      }),
+    ]);
+    const sides = new Map<string, number>();
+    for (const t of transfers) {
+      if (t.transferId) {
+        sides.set(t.transferId, (sides.get(t.transferId) ?? 0) + 1);
+      }
+    }
+    const lone = transfers.filter(
+      (t) =>
+        t.transferId &&
+        sides.get(t.transferId) === 1 &&
+        (!ids || ids.includes(t.id)),
+    );
+    return [...regular, ...lone];
+  }
+
+  /**
+   * Pairs of the user's transactions that look like one transfer: see
+   * matchTransfers. Uses today's ECB rates for different currencies.
+   */
+  async suggestTransfers(userId: string) {
+    const [transactions, rates] = await Promise.all([
+      this.linkable(userId),
       this.exchangeRateService.getRates(),
     ]);
     const pairs = matchTransfers(
@@ -168,14 +198,7 @@ export class TransferService {
         'A transaction can only be in one transfer',
       );
     }
-    const found = await this.transactionRepository.find({
-      where: {
-        id: In(ids),
-        kind: TransactionKind.REGULAR,
-        moneyPocket: { user: { id: userId } },
-      },
-      relations: ['moneyPocket'],
-    });
+    const found = await this.linkable(userId, ids);
     const byId = new Map(found.map((t) => [t.id, t]));
     for (const pair of pairs) {
       const out = byId.get(pair.outgoingId);
