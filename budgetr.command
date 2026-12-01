@@ -11,6 +11,10 @@ fi
 # The old standalone database container shares the data volume; it must not run too
 docker stop budgetr-postgres >/dev/null 2>&1
 
+# The database starts first, so the daily backup is taken before any update changes it
+docker compose up -d --wait db || { echo "Could not start the database. Press Enter to close."; read -r; exit 1; }
+scripts/backup.sh
+
 echo "Starting budgetr (the first start builds the app and takes a few minutes)..."
 docker compose up -d --build || { echo "Could not start. Press Enter to close."; read -r; exit 1; }
 

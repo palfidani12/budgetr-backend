@@ -156,3 +156,16 @@ Save the reviewed transaction with `POST /transaction/create` and `receiptId` to
 
 - `GET /report/cashflow?months=6&timeZone=Europe/Budapest` - income, expenses and net per month in the
   base currency (regular transactions only; other currencies at today's rates)
+
+## Backups
+
+`budgetr.command` starts the database first and runs `scripts/backup.sh`, which saves one backup a day to
+`backups/auto-YYYY-MM-DD.dump` (before any update can change the data) and keeps the newest 14.
+`scripts/backup.sh --now` takes an extra one (`backups/manual-…`) that is never removed. `backups/` is not in git.
+
+Restore one (this replaces the current data):
+
+```bash
+docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < backups/auto-2026-12-01.dump
+```
+
