@@ -20,7 +20,7 @@ import {
   ScannableImageType,
 } from './receipt-scanner.service';
 
-/** The Claude API accepts images up to 5 MB. Phones should downscale first. */
+/** Keeps uploads small; phones downscale photos well below this before sending. */
 export const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 
 const SCANNABLE_TYPES: ScannableImageType[] = [

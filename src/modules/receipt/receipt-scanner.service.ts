@@ -5,15 +5,19 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { GoogleGenAI } from '@google/genai';
 import { isISO4217CurrencyCode } from 'class-validator';
 import { z } from 'zod';
 import { ReceiptExtraction } from 'src/database/typeorm-entities/receipt.entity';
+import {
+  GEMINI_CLIENT,
+  httpStatusOf,
+  jsonSchemaOf,
+  parseJson,
+} from 'src/modules/ai/ai.module';
 
-export const ANTHROPIC_CLIENT = Symbol('ANTHROPIC_CLIENT');
-
-export const RECEIPT_MODEL = 'claude-opus-5-5';
+/** Gemini's strongest Flash model: reading photos accurately matters here. */
+export const RECEIPT_MODEL = 'gemini-3.8-flash';
 
 export type ScannableImageType =
   | 'image/jpeg'
@@ -103,13 +107,13 @@ const round2 = (value: number | null) =>
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
 
-/** Sends a receipt photo to Claude and returns validated, structured data. */
+/** Sends a receipt photo to Gemini and returns validated, structured data. */
 @Injectable()
 export class ReceiptScannerService {
   private readonly logger = new Logger(ReceiptScannerService.name);
 
   constructor(
-    @Inject(ANTHROPIC_CLIENT) private readonly client: Anthropic | null,
+    @Inject(GEMINI_CLIENT) private readonly client: GoogleGenAI | null,
   ) {}
 
   get isConfigured() {
@@ -123,7 +127,7 @@ export class ReceiptScannerService {
   ): Promise<ReceiptExtraction> {
     if (!this.client) {
       throw new ServiceUnavailableException(
-        'Receipt scanning is not set up: ANTHROPIC_API_KEY is missing on the server',
+        'Receipt scanning is not set up: GEMINI_API_KEY is missing on the server',
       );
     }
 
@@ -131,80 +135,70 @@ export class ReceiptScannerService {
       ? context.categories.map((c) => `${c.id} | ${c.path}`).join('\n')
       : '(none)';
 
-    let parsed: z.infer<typeof ReceiptSchema> | null;
-    let stopReason: string | null;
+    let outputText: string | undefined;
     try {
-      const response = await this.client.beta.messages.parse({
+      const interaction = await this.client.interactions.create({
         model: RECEIPT_MODEL,
-        max_tokens: 16000,
-        // If a safety classifier declines, retry on a fallback model in the same call
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        output_config: {
-          effort: 'medium',
-          format: betaZodOutputFormat(ReceiptSchema),
+        // Don't keep the photo on Google's side after answering
+        store: false,
+        system_instruction: SYSTEM_PROMPT,
+        generation_config: { thinking_level: 'medium' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: jsonSchemaOf(ReceiptSchema),
         },
-        system: SYSTEM_PROMPT,
-        messages: [
+        input: [
           {
-            role: 'user',
-            content: [
-              {
-                type: 'image',
-                source: {
-                  type: 'base64',
-                  media_type: mimeType,
-                  data: image.toString('base64'),
-                },
-              },
-              {
-                type: 'text',
-                text: [
-                  `Country hint: ${context.country || 'unknown'}`,
-                  `The user's main currency: ${context.baseCurrency}`,
-                  'Categories (id | name):',
-                  categoryList,
-                ].join('\n'),
-              },
-            ],
+            type: 'text',
+            text: [
+              `Country hint: ${context.country || 'unknown'}`,
+              `The user's main currency: ${context.baseCurrency}`,
+              'Categories (id | name):',
+              categoryList,
+            ].join('\n'),
+          },
+          {
+            type: 'image',
+            data: image.toString('base64'),
+            mime_type: mimeType,
           },
         ],
       });
-      parsed = response.parsed_output;
-      stopReason = response.stop_reason;
+      outputText = interaction.output_text;
     } catch (error) {
-      if (error instanceof Anthropic.RateLimitError) {
+      const status = httpStatusOf(error);
+      if (status === 429) {
         throw new ServiceUnavailableException(
           'Receipt scanning is busy right now. Please try again in a minute.',
         );
       }
-      if (error instanceof Anthropic.AuthenticationError) {
-        this.logger.error('Anthropic rejected the API key');
+      if (status === 401 || status === 403) {
+        this.logger.error('Gemini rejected the API key');
         throw new ServiceUnavailableException(
           'Receipt scanning is not set up correctly on the server',
         );
       }
-      if (error instanceof Anthropic.BadRequestError) {
-        this.logger.warn(`Receipt scan rejected: ${error.message}`);
+      if (status === 400) {
+        this.logger.warn(
+          `Receipt scan rejected: ${error instanceof Error ? error.message : String(error)}`,
+        );
         throw new UnprocessableEntityException(
           'This image could not be read. Try a clearer photo.',
         );
       }
-      if (error instanceof Anthropic.APIError) {
-        this.logger.error(
-          `Receipt scan failed: ${error.status} ${error.message}`,
-        );
-        throw new ServiceUnavailableException(
-          'Receipt scanning failed. Please try again.',
-        );
-      }
-      throw error;
+      this.logger.error(
+        `Receipt scan failed: ${status ?? 'no status'} ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new ServiceUnavailableException(
+        'Receipt scanning failed. Please try again.',
+      );
     }
 
-    if (stopReason === 'refusal' || !parsed) {
-      this.logger.warn(
-        `Receipt scan returned no result (stop_reason: ${stopReason})`,
-      );
+    // Blocked or cut-off answers come back without valid JSON
+    const parsed = parseJson(outputText, ReceiptSchema);
+    if (!parsed) {
+      this.logger.warn('Receipt scan returned no usable result');
       throw new UnprocessableEntityException(
         'This image could not be read. Try a clearer photo.',
       );

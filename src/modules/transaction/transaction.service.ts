@@ -243,6 +243,53 @@ export class TransactionService {
     }
   }
 
+  /**
+   * Files several of the user's regular transactions under categories, all or
+   * nothing. Amounts don't change, so pocket balances stay as they are.
+   */
+  async setCategories(
+    userId: string,
+    updates: { transactionId: string; categoryId: string }[],
+  ) {
+    const byTransaction = new Map(
+      updates.map((update) => [update.transactionId, update.categoryId]),
+    );
+    const owned = await this.transactionRepository.find({
+      where: {
+        id: In([...byTransaction.keys()]),
+        kind: TransactionKind.REGULAR,
+        moneyPocket: { user: { id: userId } },
+      },
+      select: { id: true },
+    });
+    if (owned.length !== byTransaction.size) {
+      throw new NotFoundException('Some of these transactions were not found');
+    }
+
+    // Each distinct category is checked once, then updated in one statement
+    const byCategory = new Map<string, string[]>();
+    for (const [transactionId, categoryId] of byTransaction) {
+      byCategory.set(categoryId, [
+        ...(byCategory.get(categoryId) ?? []),
+        transactionId,
+      ]);
+    }
+    for (const categoryId of byCategory.keys()) {
+      await this.categoryService.resolveForTransaction(userId, categoryId);
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      for (const [categoryId, ids] of byCategory) {
+        await manager.update(
+          Transaction,
+          { id: In(ids) },
+          { category: { id: categoryId } },
+        );
+      }
+    });
+    return { updated: byTransaction.size };
+  }
+
   async deleteTransaction(userId: string, id: string) {
     const transactionToRemove = await this.getTransactionById(userId, id);
 

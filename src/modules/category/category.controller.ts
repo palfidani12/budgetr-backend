@@ -14,15 +14,20 @@ import {
   CurrentUser,
 } from 'src/modules/auth/current-user.decorator';
 import { CategoryService } from './category.service';
+import { StatementCategorizerService } from './statement-categorizer.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { DeleteCategoryQueryDto } from './dto/delete-category-query.dto';
 import { SpendingQueryDto } from './dto/spending-query.dto';
+import { SuggestBulkDto } from './dto/suggest-bulk.dto';
 import { SuggestCategoryQueryDto } from './dto/suggest-query.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
 
 @Controller('category')
 export class CategoryController {
-  constructor(private categoryService: CategoryService) {}
+  constructor(
+    private categoryService: CategoryService,
+    private statementCategorizer: StatementCategorizerService,
+  ) {}
 
   @Get()
   async findAll(@CurrentUser() user: AuthenticatedUser) {
@@ -51,6 +56,20 @@ export class CategoryController {
       category: await this.categoryService.suggestForVendor(
         user.userId,
         query.vendorName,
+      ),
+    };
+  }
+
+  /** One suggestion (or null) per item, in the same order. */
+  @Post('suggest-bulk')
+  async suggestBulk(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SuggestBulkDto,
+  ) {
+    return {
+      suggestions: await this.statementCategorizer.suggest(
+        user.userId,
+        dto.items,
       ),
     };
   }

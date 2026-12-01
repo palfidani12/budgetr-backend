@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
+import { GoogleGenAI } from '@google/genai';
 import {
   ServiceUnavailableException,
   UnprocessableEntityException,
@@ -10,8 +10,10 @@ import {
 } from './receipt-scanner.service';
 
 describe('ReceiptScannerService', () => {
-  const parse = jest.fn();
-  const client = { beta: { messages: { parse } } } as unknown as Anthropic;
+  const create = jest.fn();
+  const client = { interactions: { create } } as unknown as GoogleGenAI;
+  /** What Gemini sends back: the answer as JSON text. */
+  const answer = (value: unknown) => ({ output_text: JSON.stringify(value) });
   const service = new ReceiptScannerService(client);
   const image = Buffer.from('fake-jpeg');
   const context: ScanContext = {
@@ -33,14 +35,20 @@ describe('ReceiptScannerService', () => {
     tip: null,
     paymentMethod: 'Visa ****1234',
     lineItems: [
-      { description: ' Milk ', quantity: 2, unitPrice: 399, totalPrice: 798 },
+      {
+        description: ' Milk ',
+        quantity: 2,
+        unitPrice: 399,
+        totalPrice: 798,
+        categoryId: null,
+      },
     ],
     suggestedCategoryId: 'groceries',
     warnings: [],
     ...overrides,
   });
 
-  beforeEach(() => parse.mockReset());
+  beforeEach(() => create.mockReset());
 
   it('should refuse to run without an API key', async () => {
     await expect(
@@ -48,30 +56,31 @@ describe('ReceiptScannerService', () => {
     ).rejects.toThrow(ServiceUnavailableException);
   });
 
-  it('should send the photo and categories, and use structured output with a refusal fallback', async () => {
-    parse.mockResolvedValue({
-      stop_reason: 'end_turn',
-      parsed_output: output(),
-    });
+  it('should send the photo and categories, ask for JSON, and not store the request', async () => {
+    create.mockResolvedValue(answer(output()));
 
     await service.scan(image, 'image/jpeg', context);
 
     type SentRequest = {
       model: string;
-      fallbacks: unknown;
-      betas: string[];
-      output_config: { format: unknown };
-      messages: { content: [{ source: unknown }, { text: string }] }[];
+      store: boolean;
+      system_instruction: string;
+      response_format: { mime_type: string; schema: { type: string } };
+      input: [
+        { text: string },
+        { type: string; data: string; mime_type: string },
+      ];
     };
-    const request = (parse.mock.calls as [SentRequest][])[0][0];
+    const [[request]] = create.mock.calls as [[SentRequest]];
     expect(request.model).toBe(RECEIPT_MODEL);
-    expect(request.fallbacks).toBe('default');
-    expect(request.betas).toEqual(['server-side-fallback-2026-07-01']);
-    expect(request.output_config.format).toBeDefined();
-    const [imageBlock, textBlock] = request.messages[0].content;
-    expect(imageBlock.source).toEqual({
-      type: 'base64',
-      media_type: 'image/jpeg',
+    expect(request.store).toBe(false);
+    expect(request.system_instruction).toContain('receipts');
+    expect(request.response_format.mime_type).toBe('application/json');
+    expect(request.response_format.schema.type).toBe('object');
+    const [textBlock, imageBlock] = request.input;
+    expect(imageBlock).toEqual({
+      type: 'image',
+      mime_type: 'image/jpeg',
       data: image.toString('base64'),
     });
     expect(textBlock.text).toContain('groceries | Food & Dining > Groceries');
@@ -79,10 +88,7 @@ describe('ReceiptScannerService', () => {
   });
 
   it('should normalize what the model returns', async () => {
-    parse.mockResolvedValue({
-      stop_reason: 'end_turn',
-      parsed_output: output(),
-    });
+    create.mockResolvedValue(answer(output()));
 
     const result = await service.scan(image, 'image/jpeg', context);
 
@@ -99,15 +105,16 @@ describe('ReceiptScannerService', () => {
   });
 
   it('should drop invalid values and explain why', async () => {
-    parse.mockResolvedValue({
-      stop_reason: 'end_turn',
-      parsed_output: output({
-        currency: 'Forint',
-        purchasedAt: '20/11/2026',
-        suggestedCategoryId: 'not-a-real-id',
-        total: -12.5,
-      }),
-    });
+    create.mockResolvedValue(
+      answer(
+        output({
+          currency: 'Forint',
+          purchasedAt: '20/11/2026',
+          suggestedCategoryId: 'not-a-real-id',
+          total: -12.5,
+        }),
+      ),
+    );
 
     const result = await service.scan(image, 'image/jpeg', context);
 
@@ -119,27 +126,28 @@ describe('ReceiptScannerService', () => {
   });
 
   it('should keep per-item categories only when they are on the list', async () => {
-    parse.mockResolvedValue({
-      stop_reason: 'end_turn',
-      parsed_output: output({
-        lineItems: [
-          {
-            description: 'Milk',
-            quantity: 1,
-            unitPrice: 1,
-            totalPrice: 1,
-            categoryId: 'groceries',
-          },
-          {
-            description: 'Diesel',
-            quantity: 1,
-            unitPrice: 2,
-            totalPrice: 2,
-            categoryId: 'made-up',
-          },
-        ],
-      }),
-    });
+    create.mockResolvedValue(
+      answer(
+        output({
+          lineItems: [
+            {
+              description: 'Milk',
+              quantity: 1,
+              unitPrice: 1,
+              totalPrice: 1,
+              categoryId: 'groceries',
+            },
+            {
+              description: 'Diesel',
+              quantity: 1,
+              unitPrice: 2,
+              totalPrice: 2,
+              categoryId: 'made-up',
+            },
+          ],
+        }),
+      ),
+    );
 
     const result = await service.scan(image, 'image/jpeg', context);
 
@@ -149,17 +157,21 @@ describe('ReceiptScannerService', () => {
     ]);
   });
 
-  it('should report an unreadable image when the model declines', async () => {
-    parse.mockResolvedValue({ stop_reason: 'refusal', parsed_output: null });
+  it('should report an unreadable image when the answer is missing or not valid', async () => {
+    create.mockResolvedValue({ output_text: undefined });
+    await expect(service.scan(image, 'image/jpeg', context)).rejects.toThrow(
+      UnprocessableEntityException,
+    );
 
+    create.mockResolvedValue({ output_text: '{"isReceipt": true' });
     await expect(service.scan(image, 'image/jpeg', context)).rejects.toThrow(
       UnprocessableEntityException,
     );
   });
 
   it('should turn rate limits into a retryable 503', async () => {
-    parse.mockRejectedValue(
-      new Anthropic.RateLimitError(429, undefined, 'slow down', new Headers()),
+    create.mockRejectedValue(
+      Object.assign(new Error('quota exceeded'), { status: 429 }),
     );
 
     await expect(service.scan(image, 'image/jpeg', context)).rejects.toThrow(

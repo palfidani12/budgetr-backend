@@ -6,17 +6,21 @@
 2. Start Postgres (the local setup uses the `budgetr-postgres` Docker container on port 8080).
 3. `npm run start:dev`. Pending migrations are applied automatically on startup.
 
-## Receipt scanning
+## AI features (Gemini)
 
-Receipt photos are read by Claude (`claude-opus-5-5`, vision + structured output) in
-`src/modules/receipt/receipt-scanner.service.ts`.
+Receipt photos are read by Gemini (`gemini-3.8-flash`, vision + structured output) in
+`src/modules/receipt/receipt-scanner.service.ts`. Statement lines and uncategorized transactions get
+category suggestions from `gemini-3.5-flash-lite` in `src/modules/category/statement-categorizer.service.ts`,
+after the user's own history for the same merchant.
 
-- Set `ANTHROPIC_API_KEY` in `.env`. Without it the app runs normally and `POST /receipts/scan` returns 503.
-- The frontend shrinks photos to 1568px on the long edge before uploading (what Claude reads anyway),
-  so a scan is roughly 2-3K input tokens; expect around a few cents per receipt.
-- The photo is sent to Anthropic's API and stored in the `receipt` table (`bytea`) so it can be viewed later.
-- Model output is never trusted as-is: currencies, dates and category ids are validated, and the category
-  last used for the same merchant replaces the model's guess.
+- Set `GEMINI_API_KEY` in `.env` (create one in Google AI Studio). Without it the app runs normally:
+  `POST /receipts/scan` returns 503 and category suggestions come from history only.
+- On Gemini's free tier, Google may use what you send (receipt photos, statement lines) to improve its
+  products. On the paid tier it does not. Requests are sent with `store: false`.
+- The frontend shrinks photos to 1568px on the long edge before uploading, which keeps uploads fast.
+- The photo is stored in the `receipt` table (`bytea`) so it can be viewed later.
+- Model output is never trusted as-is: it is checked against the schema, currencies, dates and category
+  ids are validated, and the category last used for the same merchant replaces the model's guess.
 
 **Trying it from a phone:** the phone must reach both servers on your LAN. Run the frontend with
 `npm run dev -- --host`, set the frontend's `VITE_BACKEND_BASE_URL` to `http://<your-computer-ip>:3000`,

@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { In } from 'typeorm';
 import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import {
   BadRequestException,
@@ -43,6 +44,7 @@ describe('TransactionService', () => {
     count: jest.fn(),
     softRemove: jest.fn(),
     increment: jest.fn(),
+    update: jest.fn(),
   };
   const mockDataSource = {
     transaction: jest.fn(
@@ -337,6 +339,46 @@ describe('TransactionService', () => {
         ]),
       ).rejects.toThrow(BadRequestException);
       expect(mockDataSource.transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('setCategories', () => {
+    const updates = [
+      { transactionId: 'tx-1', categoryId: 'groceries' },
+      { transactionId: 'tx-2', categoryId: 'groceries' },
+      { transactionId: 'tx-3', categoryId: 'fuel' },
+    ];
+
+    it('should update each category in one statement, without touching balances', async () => {
+      mockTransactionRepository.find.mockResolvedValue([
+        { id: 'tx-1' },
+        { id: 'tx-2' },
+        { id: 'tx-3' },
+      ]);
+
+      await expect(service.setCategories(userId, updates)).resolves.toEqual({
+        updated: 3,
+      });
+
+      expect(mockCategoryService.resolveForTransaction).toHaveBeenCalledTimes(
+        2,
+      );
+      expect(mockManager.update).toHaveBeenCalledTimes(2);
+      expect(mockManager.update).toHaveBeenCalledWith(
+        Transaction,
+        { id: In(['tx-1', 'tx-2']) },
+        { category: { id: 'groceries' } },
+      );
+      expect(mockManager.increment).not.toHaveBeenCalled();
+    });
+
+    it("should refuse when a transaction isn't the user's own regular one", async () => {
+      mockTransactionRepository.find.mockResolvedValue([{ id: 'tx-1' }]);
+
+      await expect(service.setCategories(userId, updates)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(mockManager.update).not.toHaveBeenCalled();
     });
   });
 

@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { CreateTransactionsDto } from './dto/create-transactions.dto';
+import { SetCategoriesDto } from './dto/set-categories.dto';
 import { TransactionService } from './transaction.service';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import {
@@ -56,6 +57,15 @@ export class TransactionController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return await this.transactionService.getTransactionById(user.userId, id);
+  }
+
+  // Before :id, so "categories" isn't read as a transaction id
+  @Patch('categories')
+  async setCategories(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() { updates }: SetCategoriesDto,
+  ) {
+    return await this.transactionService.setCategories(user.userId, updates);
   }
 
   @Patch(':id')

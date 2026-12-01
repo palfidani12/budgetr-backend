@@ -331,6 +331,31 @@ export class CategoryService {
   }
 
   /**
+   * The category last used for each merchant (lowercased, trimmed), most
+   * recently used merchants first.
+   */
+  async categoriesByVendor(userId: string): Promise<Map<string, string>> {
+    // shortcut: reads every categorized transaction; fine for one person's history
+    const rows = await this.transactionRepository
+      .createQueryBuilder('t')
+      .innerJoin('t.moneyPocket', 'mp')
+      .innerJoin('t.category', 'c')
+      .select('t.vendorName', 'vendor')
+      .addSelect('c.id', 'categoryId')
+      .where('mp.userId = :userId', { userId })
+      .andWhere('t.kind = :kind', { kind: TransactionKind.REGULAR })
+      .orderBy('t.transactionTime', 'DESC')
+      .getRawMany<{ vendor: string; categoryId: string }>();
+
+    const byVendor = new Map<string, string>();
+    for (const row of rows) {
+      const vendor = row.vendor.trim().toLowerCase();
+      if (vendor && !byVendor.has(vendor)) byVendor.set(vendor, row.categoryId);
+    }
+    return byVendor;
+  }
+
+  /**
    * Regular (non-transfer) transactions in the range, grouped by top-level
    * category and converted to the user's base currency.
    *

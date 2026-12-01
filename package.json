@@ -27,7 +27,7 @@
     "user:set-password": "ts-node -r tsconfig-paths/register src/scripts/set-password.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.14.0",
+    "@google/genai": "^3.6.1",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.1",
     "@nestjs/core": "^11.0.1",
