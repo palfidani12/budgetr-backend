@@ -24,6 +24,10 @@ export class TransactionCategory extends Base {
   @Column({ type: 'varchar', default: CategoryKind.EXPENSE })
   kind: CategoryKind;
 
+  /** Spending here shows on the Groceries tab, item by item. */
+  @Column({ default: false })
+  tracksItems: boolean;
+
   @Index()
   @ManyToOne(() => User, { nullable: false, onDelete: 'CASCADE' })
   user: User;

@@ -5,7 +5,7 @@ export type DefaultCategory = {
   icon: string;
   color: string;
   kind: CategoryKind;
-  children?: { name: string; icon: string }[];
+  children?: { name: string; icon: string; tracksItems?: boolean }[];
 };
 
 /**
@@ -22,7 +22,7 @@ export const DEFAULT_CATEGORIES: DefaultCategory[] = [
     color: '#ef4444',
     kind: CategoryKind.EXPENSE,
     children: [
-      { name: 'Groceries', icon: '🛒' },
+      { name: 'Groceries', icon: '🛒', tracksItems: true },
       { name: 'Restaurants', icon: '🍴' },
       { name: 'Coffee & Snacks', icon: '☕' },
     ],

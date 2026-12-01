@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsEnum,
   IsHexColor,
   IsNotEmpty,
@@ -30,6 +31,11 @@ export class CreateCategoryDto {
   @IsOptional()
   @IsEnum(CategoryKind)
   readonly kind?: CategoryKind;
+
+  /** Spending here shows on the Groceries tab, item by item. */
+  @IsOptional()
+  @IsBoolean()
+  readonly tracksItems?: boolean;
 
   /** Makes this a subcategory. The parent must be a top-level category. */
   @IsOptional()

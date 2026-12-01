@@ -15,6 +15,7 @@ import { ReportModule } from './modules/report/report.module';
 import { MoneyPocketModule } from './modules/money-pocket/money-pocket.module';
 import { CategoryModule } from './modules/category/category.module';
 import { ReceiptModule } from './modules/receipt/receipt.module';
+import { GroceryModule } from './modules/grocery/grocery.module';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
 
 @Module({
@@ -32,6 +33,7 @@ import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
     MoneyPocketModule,
     CategoryModule,
     ReceiptModule,
+    GroceryModule,
     ScheduleModule.forRoot(),
     RecurringModule,
     BudgetModule,

@@ -9,6 +9,8 @@ import { Transaction } from './typeorm-entities/transaction.entity';
 import { User } from './typeorm-entities/user.entity';
 import { Receipt } from './typeorm-entities/receipt.entity';
 import { Budget } from './typeorm-entities/budget.entity';
+import { GroceryGroup } from './typeorm-entities/grocery-group.entity';
+import { TransactionItem } from './typeorm-entities/transaction-item.entity';
 
 /**
  * Shared by the Nest app (AppModule) and the TypeORM CLI (data-source.ts) so
@@ -34,6 +36,8 @@ export const buildTypeOrmOptions = (): DataSourceOptions => ({
     User,
     Receipt,
     Budget,
+    GroceryGroup,
+    TransactionItem,
   ],
   migrations: [join(__dirname, 'migrations', '*.{ts,js}')],
   synchronize: false,

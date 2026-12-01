@@ -23,6 +23,8 @@ export type CategoryView = {
   icon: string;
   color: string;
   kind: CategoryKind;
+  /** Shows on the Groceries tab. */
+  tracksItems: boolean;
   parentId: string | null;
 };
 
@@ -69,6 +71,7 @@ const toView = (category: TransactionCategory): CategoryView => ({
   icon: category.icon,
   color: category.color,
   kind: category.kind,
+  tracksItems: category.tracksItems,
   parentId: category.parentCategory?.id ?? null,
 });
 
@@ -109,6 +112,7 @@ export class CategoryService {
               icon: child.icon,
               color: parent.color,
               kind: parent.kind,
+              tracksItems: child.tracksItems ?? false,
               user: { id: userId },
               parentCategory: { id: saved.id },
             }),
@@ -202,6 +206,7 @@ export class CategoryService {
           name: dto.name.trim(),
           icon: dto.icon ?? parent?.icon ?? '📦',
           color: dto.color ?? parent?.color ?? '#6b7280',
+          tracksItems: dto.tracksItems ?? false,
           kind: parent?.kind ?? dto.kind ?? CategoryKind.EXPENSE,
           user: { id: userId },
           parentCategory: parent ? { id: parent.id } : null,
@@ -243,6 +248,7 @@ export class CategoryService {
     if (dto.name !== undefined) category.name = dto.name.trim();
     if (dto.icon !== undefined) category.icon = dto.icon;
     if (dto.color !== undefined) category.color = dto.color;
+    if (dto.tracksItems !== undefined) category.tracksItems = dto.tracksItems;
     if (dto.kind !== undefined && !category.parentCategory) {
       category.kind = dto.kind;
     }
