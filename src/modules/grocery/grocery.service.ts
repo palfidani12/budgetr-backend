@@ -13,7 +13,12 @@ import { CreateGroupDto, UpdateGroupDto } from './dto/group.dto';
 import { ItemDto } from './dto/save-items.dto';
 import { ItemGrouperService } from './item-grouper.service';
 
-export type GroupView = { id: string; name: string; icon: string };
+export type GroupView = {
+  id: string;
+  name: string;
+  icon: string;
+  monthlyBudget: number | null;
+};
 
 export type ItemView = {
   id: string;
@@ -43,6 +48,7 @@ const toGroupView = (group: GroceryGroup): GroupView => ({
   id: group.id,
   name: group.name,
   icon: group.icon,
+  monthlyBudget: group.monthlyBudget ?? null,
 });
 
 /**
@@ -98,6 +104,7 @@ export class GroceryService {
       this.groupRepository.create({
         name: dto.name.trim(),
         icon: dto.icon ?? '🛒',
+        monthlyBudget: dto.monthlyBudget ?? null,
         user: { id: userId },
       }),
     );
@@ -108,6 +115,8 @@ export class GroceryService {
     const group = await this.findOwnedGroup(userId, id);
     if (dto.name !== undefined) group.name = dto.name.trim();
     if (dto.icon !== undefined) group.icon = dto.icon;
+    if (dto.monthlyBudget !== undefined)
+      group.monthlyBudget = dto.monthlyBudget;
     return toGroupView(await this.groupRepository.save(group));
   }
 

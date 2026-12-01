@@ -1,5 +1,12 @@
 import { PartialType } from '@nestjs/mapped-types';
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 
 export class CreateGroupDto {
   @IsString()
@@ -12,6 +19,12 @@ export class CreateGroupDto {
   @IsString()
   @MaxLength(16)
   readonly icon?: string;
+
+  /** Most to spend in a month, in the base currency. Send null to remove it. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
+  @IsPositive()
+  readonly monthlyBudget?: number | null;
 }
 
 export class UpdateGroupDto extends PartialType(CreateGroupDto) {}
