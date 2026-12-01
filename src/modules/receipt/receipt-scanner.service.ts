@@ -65,6 +65,12 @@ const ReceiptSchema = z.object({
       quantity: z.number().nullable(),
       unitPrice: z.number().nullable(),
       totalPrice: z.number().nullable(),
+      categoryId: z
+        .string()
+        .nullable()
+        .describe(
+          'id of the category from the list that fits this item, or null',
+        ),
     }),
   ),
   suggestedCategoryId: z
@@ -87,6 +93,7 @@ How to read the receipt:
 - currency comes from symbols, codes or the shop's country. If you can't tell, return null.
 - lineItems are the purchased products in printed order. Leave out totals, tax lines and payment lines.
 - suggestedCategoryId must be one of the ids in the category list, choosing the most specific category that fits the purchase as a whole. Return null if none fits.
+- Each line item's categoryId follows the same rule for that item alone, so a mixed shop (food and cleaning products, say) can be split. Use the same id as suggestedCategoryId when an item fits it.
 - If the image isn't a receipt, set isReceipt to false and leave the other fields null or empty.`;
 
 const round2 = (value: number | null) =>
@@ -253,6 +260,10 @@ export class ReceiptScannerService {
         quantity: item.quantity,
         unitPrice: round2(item.unitPrice),
         totalPrice: round2(item.totalPrice),
+        categoryId:
+          item.categoryId && categoryIds.has(item.categoryId)
+            ? item.categoryId
+            : null,
       })),
       suggestedCategoryId,
       warnings,

@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
+import { CreateTransactionsDto } from './dto/create-transactions.dto';
 import { TransactionService } from './transaction.service';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import {
@@ -29,6 +30,19 @@ export class TransactionController {
       user.userId,
       createTransactionDto,
     );
+  }
+
+  /** Saves a receipt split across categories, or an imported statement, in one go. */
+  @Post('bulk')
+  async createTransactions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() { transactions }: CreateTransactionsDto,
+  ) {
+    const saved = await this.transactionService.createTransactions(
+      user.userId,
+      transactions,
+    );
+    return { created: saved.length };
   }
 
   @Get()

@@ -1,6 +1,6 @@
 import { Base } from './base.entity';
 import { MoneyColumn } from '../money-column';
-import { Column, Entity, Index, ManyToOne, OneToOne } from 'typeorm';
+import { Column, Entity, Index, ManyToOne } from 'typeorm';
 import { MoneyPocket } from './money-pocket.entity';
 import { TransactionCategory } from './transaction-category.entity';
 import { TransactionKind } from '../enums/transaction-kind.enum';
@@ -43,8 +43,15 @@ export class Transaction extends Base {
   })
   category: TransactionCategory | null;
 
-  /** The scanned receipt this transaction was created from, if any. */
-  @OneToOne(() => Receipt, (receipt) => receipt.transaction)
+  /**
+   * The scanned receipt this transaction was created from, if any. Several
+   * transactions share one receipt when it was split across categories.
+   */
+  @Index()
+  @ManyToOne(() => Receipt, (receipt) => receipt.transactions, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
   receipt?: Receipt | null;
 
   /** The schedule that created this transaction, if any. */

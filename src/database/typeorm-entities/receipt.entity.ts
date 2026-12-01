@@ -1,12 +1,5 @@
 import { Base } from './base.entity';
-import {
-  Column,
-  Entity,
-  Index,
-  JoinColumn,
-  ManyToOne,
-  OneToOne,
-} from 'typeorm';
+import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
 import { User } from './user.entity';
 import { Transaction } from './transaction.entity';
 
@@ -27,6 +20,8 @@ export type ReceiptExtraction = {
     quantity: number | null;
     unitPrice: number | null;
     totalPrice: number | null;
+    /** Suggested per item, so a receipt can be split. Missing on older scans. */
+    categoryId?: string | null;
   }[];
   suggestedCategoryId: string | null;
   warnings: string[];
@@ -34,8 +29,8 @@ export type ReceiptExtraction = {
 
 /**
  * A scanned receipt photo. It's created when the photo is scanned, then
- * attached to the transaction the user saves from it. Receipts that never get
- * a transaction (the user cancelled) stay unattached.
+ * linked to the transaction(s) the user saves from it. Receipts that never get
+ * a transaction (the user cancelled) stay unlinked.
  */
 @Entity()
 export class Receipt extends Base {
@@ -43,12 +38,9 @@ export class Receipt extends Base {
   @ManyToOne(() => User, { nullable: false, onDelete: 'CASCADE' })
   user: User;
 
-  @OneToOne(() => Transaction, (transaction) => transaction.receipt, {
-    nullable: true,
-    onDelete: 'SET NULL',
-  })
-  @JoinColumn()
-  transaction: Transaction | null;
+  /** Empty until the user saves; more than one when split across categories. */
+  @OneToMany(() => Transaction, (transaction) => transaction.receipt)
+  transactions: Transaction[];
 
   @Column()
   mimeType: string;

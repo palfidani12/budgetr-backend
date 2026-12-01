@@ -22,7 +22,7 @@ describe('TransactionService', () => {
     find: jest.fn(),
   };
   const mockMoneyPocketRepository = {
-    findOneBy: jest.fn(),
+    findBy: jest.fn(),
   };
   const mockCategoryService = {
     resolveForTransaction: jest.fn(
@@ -37,18 +37,10 @@ describe('TransactionService', () => {
     ),
   };
   const mockManager = {
-    createQueryBuilder: jest.fn(() => {
-      const qb = {
-        update: () => qb,
-        set: () => qb,
-        where: () => qb,
-        andWhere: () => qb,
-        execute: receiptUpdate.execute,
-      };
-      return qb;
-    }),
     create: jest.fn(),
     save: jest.fn(),
+    find: jest.fn(),
+    count: jest.fn(),
     softRemove: jest.fn(),
     increment: jest.fn(),
   };
@@ -60,8 +52,7 @@ describe('TransactionService', () => {
   };
 
   const mockTransferService = { deleteTransfer: jest.fn() };
-  const mockReceiptRepository = { findOneBy: jest.fn() };
-  const receiptUpdate = { execute: jest.fn() };
+  const mockReceiptRepository = { findBy: jest.fn() };
 
   const pocket = { id: 'pocket-1', currency: 'EUR', balance: 100 };
   const createDto = {
@@ -102,9 +93,17 @@ describe('TransactionService', () => {
     mockManager.create.mockImplementation(
       (_entity: unknown, fields: object) => fields,
     );
-    mockManager.save.mockImplementation((entity: object) =>
-      Promise.resolve({ id: 'tx-1', ...entity }),
+    mockManager.save.mockImplementation((entity: object | object[]) =>
+      Promise.resolve(
+        Array.isArray(entity)
+          ? entity.map((item: object, index) => ({
+              id: `tx-${index + 1}`,
+              ...item,
+            }))
+          : { id: 'tx-1', ...entity },
+      ),
     );
+    mockManager.count.mockResolvedValue(0);
     mockManager.softRemove.mockImplementation((entity: object) =>
       Promise.resolve(entity),
     );
@@ -112,20 +111,19 @@ describe('TransactionService', () => {
 
   describe('createTransaction', () => {
     it("should look the pocket up within the user's own pockets", async () => {
-      mockMoneyPocketRepository.findOneBy.mockResolvedValue(null);
+      mockMoneyPocketRepository.findBy.mockResolvedValue([]);
 
       await expect(
         service.createTransaction(userId, createDto),
       ).rejects.toThrow(BadRequestException);
-      expect(mockMoneyPocketRepository.findOneBy).toHaveBeenCalledWith({
-        id: 'pocket-1',
-        user: { id: userId },
-      });
+      expect(mockMoneyPocketRepository.findBy).toHaveBeenCalledWith(
+        expect.objectContaining({ user: { id: userId } }),
+      );
       expect(mockDataSource.transaction).not.toHaveBeenCalled();
     });
 
     it('should save the transaction and move the pocket balance by its amount', async () => {
-      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket]);
 
       const result = await service.createTransaction(userId, createDto);
 
@@ -146,14 +144,12 @@ describe('TransactionService', () => {
         -12.49,
       );
       expect(result).toEqual(expect.objectContaining({ id: 'tx-1' }));
-      expect(mockCategoryService.resolveForTransaction).toHaveBeenCalledWith(
-        userId,
-        undefined,
-      );
+      // Uncategorized needs no lookup
+      expect(mockCategoryService.resolveForTransaction).not.toHaveBeenCalled();
     });
 
     it('should file the transaction under a category the user owns', async () => {
-      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket]);
 
       await service.createTransaction(userId, {
         ...createDto,
@@ -171,24 +167,26 @@ describe('TransactionService', () => {
     });
 
     it('should attach a scanned receipt the user owns', async () => {
-      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
-      mockReceiptRepository.findOneBy.mockResolvedValue({ id: 'receipt-1' });
-      receiptUpdate.execute.mockResolvedValue({ affected: 1 });
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket]);
+      mockReceiptRepository.findBy.mockResolvedValue([{ id: 'receipt-1' }]);
 
       await service.createTransaction(userId, {
         ...createDto,
         receiptId: 'receipt-1',
       });
 
-      expect(mockReceiptRepository.findOneBy).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'receipt-1', user: { id: userId } }),
+      expect(mockReceiptRepository.findBy).toHaveBeenCalledWith(
+        expect.objectContaining({ user: { id: userId } }),
       );
-      expect(receiptUpdate.execute).toHaveBeenCalled();
+      expect(mockManager.create).toHaveBeenCalledWith(
+        Transaction,
+        expect.objectContaining({ receipt: { id: 'receipt-1' } }),
+      );
     });
 
-    it("should reject a receipt that isn't the user's or is already used", async () => {
-      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
-      mockReceiptRepository.findOneBy.mockResolvedValue(null);
+    it("should reject a receipt that isn't the user's", async () => {
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket]);
+      mockReceiptRepository.findBy.mockResolvedValue([]);
 
       await expect(
         service.createTransaction(userId, {
@@ -199,10 +197,10 @@ describe('TransactionService', () => {
       expect(mockDataSource.transaction).not.toHaveBeenCalled();
     });
 
-    it('should roll back if the receipt was attached in the meantime', async () => {
-      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
-      mockReceiptRepository.findOneBy.mockResolvedValue({ id: 'receipt-1' });
-      receiptUpdate.execute.mockResolvedValue({ affected: 0 });
+    it('should reject a receipt that is already attached', async () => {
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket]);
+      mockReceiptRepository.findBy.mockResolvedValue([{ id: 'receipt-1' }]);
+      mockManager.count.mockResolvedValue(1);
 
       await expect(
         service.createTransaction(userId, {
@@ -210,10 +208,11 @@ describe('TransactionService', () => {
           receiptId: 'receipt-1',
         }),
       ).rejects.toThrow(BadRequestException);
+      expect(mockManager.save).not.toHaveBeenCalled();
     });
 
     it('should default a missing vendor name to an empty string', async () => {
-      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket]);
       const withoutVendor: Partial<typeof createDto> = { ...createDto };
       delete withoutVendor.vendorName;
 
@@ -229,7 +228,7 @@ describe('TransactionService', () => {
     });
 
     it('should wrap save failures and leave the balance untouched', async () => {
-      mockMoneyPocketRepository.findOneBy.mockResolvedValue(pocket);
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket]);
       mockManager.save.mockRejectedValueOnce(new Error('db down'));
 
       await expect(
@@ -264,6 +263,80 @@ describe('TransactionService', () => {
           where: { moneyPocket: { user: { id: userId } } },
         }),
       );
+    });
+  });
+
+  describe('createTransactions', () => {
+    const savings = { id: 'pocket-2', currency: 'EUR', balance: 0 };
+
+    it('should save a receipt split across categories and move the balance once', async () => {
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket]);
+      mockReceiptRepository.findBy.mockResolvedValue([{ id: 'receipt-1' }]);
+
+      const saved = await service.createTransactions(userId, [
+        {
+          ...createDto,
+          amount: -10.1,
+          categoryId: 'food',
+          receiptId: 'receipt-1',
+        },
+        {
+          ...createDto,
+          amount: -5.2,
+          categoryId: 'home',
+          receiptId: 'receipt-1',
+        },
+      ]);
+
+      expect(saved).toHaveLength(2);
+      expect(mockCategoryService.resolveForTransaction).toHaveBeenCalledTimes(
+        2,
+      );
+      expect(mockManager.increment).toHaveBeenCalledTimes(1);
+      expect(mockManager.increment).toHaveBeenCalledWith(
+        MoneyPocket,
+        { id: 'pocket-1' },
+        'balance',
+        -15.3,
+      );
+    });
+
+    it('should check each category only once and update every pocket', async () => {
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket, savings]);
+
+      await service.createTransactions(userId, [
+        { ...createDto, categoryId: 'food' },
+        { ...createDto, categoryId: 'food' },
+        { ...createDto, amount: 100, moneyPocketId: 'pocket-2' },
+      ]);
+
+      expect(mockCategoryService.resolveForTransaction).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(mockManager.increment).toHaveBeenCalledWith(
+        MoneyPocket,
+        { id: 'pocket-1' },
+        'balance',
+        -24.98,
+      );
+      expect(mockManager.increment).toHaveBeenCalledWith(
+        MoneyPocket,
+        { id: 'pocket-2' },
+        'balance',
+        100,
+      );
+    });
+
+    it("should reject the whole batch if any pocket is not the user's", async () => {
+      mockMoneyPocketRepository.findBy.mockResolvedValue([pocket]);
+
+      await expect(
+        service.createTransactions(userId, [
+          createDto,
+          { ...createDto, moneyPocketId: 'someone-elses' },
+        ]),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
     });
   });
 

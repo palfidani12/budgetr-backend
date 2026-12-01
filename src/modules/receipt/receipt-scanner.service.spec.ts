@@ -118,6 +118,37 @@ describe('ReceiptScannerService', () => {
     expect(result.warnings).toHaveLength(2);
   });
 
+  it('should keep per-item categories only when they are on the list', async () => {
+    parse.mockResolvedValue({
+      stop_reason: 'end_turn',
+      parsed_output: output({
+        lineItems: [
+          {
+            description: 'Milk',
+            quantity: 1,
+            unitPrice: 1,
+            totalPrice: 1,
+            categoryId: 'groceries',
+          },
+          {
+            description: 'Diesel',
+            quantity: 1,
+            unitPrice: 2,
+            totalPrice: 2,
+            categoryId: 'made-up',
+          },
+        ],
+      }),
+    });
+
+    const result = await service.scan(image, 'image/jpeg', context);
+
+    expect(result.lineItems.map((item) => item.categoryId)).toEqual([
+      'groceries',
+      null,
+    ]);
+  });
+
   it('should report an unreadable image when the model declines', async () => {
     parse.mockResolvedValue({ stop_reason: 'refusal', parsed_output: null });
 

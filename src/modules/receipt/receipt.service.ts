@@ -6,7 +6,7 @@ import {
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import {
   Receipt,
   ReceiptExtraction,
@@ -126,7 +126,7 @@ export class ReceiptService {
   async findOwned(userId: string, id: string) {
     const receipt = await this.receiptRepository.findOne({
       where: { id, user: { id: userId } },
-      relations: ['transaction'],
+      relations: ['transactions'],
     });
     if (!receipt) {
       throw new NotFoundException('Receipt not found');
@@ -135,7 +135,7 @@ export class ReceiptService {
       id: receipt.id,
       createdAt: receipt.createdAt,
       extraction: receipt.extraction,
-      transactionId: receipt.transaction?.id ?? null,
+      transactionIds: receipt.transactions.map((transaction) => transaction.id),
     };
   }
 
@@ -150,20 +150,5 @@ export class ReceiptService {
       throw new NotFoundException('Receipt not found');
     }
     return { mimeType: receipt.mimeType, image: receipt.image };
-  }
-
-  /** A scanned receipt the user owns that isn't attached to a transaction yet. */
-  async findAttachable(userId: string, id: string) {
-    const receipt = await this.receiptRepository.findOneBy({
-      id,
-      user: { id: userId },
-      transaction: IsNull(),
-    });
-    if (!receipt) {
-      throw new BadRequestException(
-        'Receipt not found or already attached to a transaction',
-      );
-    }
-    return receipt;
   }
 }
