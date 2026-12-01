@@ -12,6 +12,9 @@ import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
 import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
 import { CreateTransferDto } from './dto/create-transfer.dto';
 import { adjustPocketBalance } from './pocket-balance';
+import { ExchangeRateService } from 'src/modules/exchange-rate/exchange-rate.service';
+import { TransferPairDto } from './dto/link-transfers.dto';
+import { matchTransfers } from './transfer-matching';
 
 export type Transfer = {
   transferId: string;
@@ -34,6 +37,7 @@ export class TransferService {
     private transactionRepository: Repository<Transaction>,
     @InjectDataSource()
     private dataSource: DataSource,
+    private exchangeRateService: ExchangeRateService,
   ) {}
 
   async createTransfer(
@@ -111,6 +115,121 @@ export class TransferService {
         'Error while creating transfer',
       );
     }
+  }
+
+  /**
+   * Pairs of the user's regular transactions that look like one transfer:
+   * see matchTransfers. Uses today's ECB rates for different currencies.
+   */
+  async suggestTransfers(userId: string) {
+    const [transactions, rates] = await Promise.all([
+      this.transactionRepository.find({
+        where: {
+          kind: TransactionKind.REGULAR,
+          moneyPocket: { user: { id: userId } },
+        },
+        relations: ['moneyPocket'],
+      }),
+      this.exchangeRateService.getRates(),
+    ]);
+    const pairs = matchTransfers(
+      transactions.map((t) => ({
+        id: t.id,
+        pocketId: t.moneyPocket.id,
+        currency: t.moneyPocket.currency,
+        amount: t.amount,
+        time: new Date(t.transactionTime),
+      })),
+      (amount, from, to) =>
+        from === to
+          ? amount
+          : rates
+            ? this.exchangeRateService.convert(amount, from, to, rates)
+            : null,
+    );
+    return {
+      ratesDate: rates?.date ?? null,
+      pairs: pairs.map((pair) => ({
+        outgoingId: pair.outgoing.id,
+        incomingId: pair.incoming.id,
+      })),
+    };
+  }
+
+  /**
+   * Turns pairs of existing regular transactions into transfers, all or
+   * nothing. Amounts don't change, so balances stay as they are; categories
+   * are cleared because transfers have none.
+   */
+  async linkTransfers(userId: string, pairs: TransferPairDto[]) {
+    const ids = pairs.flatMap((pair) => [pair.outgoingId, pair.incomingId]);
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException(
+        'A transaction can only be in one transfer',
+      );
+    }
+    const found = await this.transactionRepository.find({
+      where: {
+        id: In(ids),
+        kind: TransactionKind.REGULAR,
+        moneyPocket: { user: { id: userId } },
+      },
+      relations: ['moneyPocket'],
+    });
+    const byId = new Map(found.map((t) => [t.id, t]));
+    for (const pair of pairs) {
+      const out = byId.get(pair.outgoingId);
+      const into = byId.get(pair.incomingId);
+      if (!out || !into) {
+        throw new NotFoundException(
+          'Some of these transactions were not found, or are already transfers',
+        );
+      }
+      if (out.amount >= 0 || into.amount <= 0) {
+        throw new BadRequestException(
+          'A transfer needs money out of one account and money into another',
+        );
+      }
+      if (out.moneyPocket.id === into.moneyPocket.id) {
+        throw new BadRequestException(
+          'Both sides of a transfer are in the same account',
+        );
+      }
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      for (const pair of pairs) {
+        await manager.update(
+          Transaction,
+          { id: In([pair.outgoingId, pair.incomingId]) },
+          {
+            kind: TransactionKind.TRANSFER,
+            transferId: randomUUID(),
+            category: null,
+          },
+        );
+      }
+    });
+    return { linked: pairs.length };
+  }
+
+  /**
+   * Turns a transfer back into two regular transactions, e.g. after linking
+   * the wrong pair. Balances stay as they are.
+   */
+  async unlinkTransfer(userId: string, transferId: string) {
+    const legs = await this.transactionRepository.find({
+      where: { transferId, moneyPocket: { user: { id: userId } } },
+      select: { id: true },
+    });
+    if (legs.length === 0) {
+      throw new NotFoundException('Transfer not found');
+    }
+    await this.transactionRepository.update(
+      { id: In(legs.map((leg) => leg.id)) },
+      { kind: TransactionKind.REGULAR, transferId: null },
+    );
+    return { unlinked: legs.length };
   }
 
   /** Deletes both legs and reverses their effect on the balances. */

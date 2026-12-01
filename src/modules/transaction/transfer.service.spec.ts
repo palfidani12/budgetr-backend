@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { In } from 'typeorm';
 import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import {
   BadRequestException,
@@ -9,6 +10,7 @@ import { TransferService } from './transfer.service';
 import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
 import { Transaction } from 'src/database/typeorm-entities/transaction.entity';
 import { TransactionKind } from 'src/database/enums/transaction-kind.enum';
+import { ExchangeRateService } from 'src/modules/exchange-rate/exchange-rate.service';
 
 describe('TransferService', () => {
   let service: TransferService;
@@ -30,12 +32,17 @@ describe('TransferService', () => {
   };
 
   const mockMoneyPocketRepository = { findBy: jest.fn() };
-  const mockTransactionRepository = { find: jest.fn() };
+  const mockTransactionRepository = { find: jest.fn(), update: jest.fn() };
+  const mockExchangeRateService = {
+    getRates: jest.fn(),
+    convert: jest.fn((amount: number) => amount / 366),
+  };
   const mockManager = {
     create: jest.fn(),
     save: jest.fn(),
     increment: jest.fn(),
     softRemove: jest.fn(),
+    update: jest.fn(),
   };
   const mockDataSource = {
     transaction: jest.fn(
@@ -57,6 +64,7 @@ describe('TransferService', () => {
           useValue: mockTransactionRepository,
         },
         { provide: getDataSourceToken(), useValue: mockDataSource },
+        { provide: ExchangeRateService, useValue: mockExchangeRateService },
       ],
     }).compile();
 
@@ -264,6 +272,99 @@ describe('TransferService', () => {
         { id: forint.id },
         'balance',
         -39500,
+      );
+    });
+  });
+
+  describe('suggestTransfers', () => {
+    it('pairs regular transactions across pockets using the rates', async () => {
+      mockExchangeRateService.getRates.mockResolvedValue({
+        date: '2026-11-30',
+        rates: {},
+      });
+      mockTransactionRepository.find.mockResolvedValue([
+        {
+          id: 'out',
+          amount: -36600,
+          transactionTime: '2026-08-06T10:00:00Z',
+          moneyPocket: forint,
+        },
+        {
+          id: 'in',
+          amount: 100,
+          transactionTime: '2026-08-06T10:00:00Z',
+          moneyPocket: checking,
+        },
+      ]);
+
+      await expect(service.suggestTransfers(userId)).resolves.toEqual({
+        ratesDate: '2026-11-30',
+        pairs: [{ outgoingId: 'out', incomingId: 'in' }],
+      });
+    });
+  });
+
+  describe('linkTransfers', () => {
+    const pair = { outgoingId: 'out', incomingId: 'in' };
+    const found = (outPocket = forint) => [
+      { id: 'out', amount: -36600, moneyPocket: outPocket },
+      { id: 'in', amount: 100, moneyPocket: checking },
+    ];
+
+    it('marks both as one transfer without touching balances', async () => {
+      mockTransactionRepository.find.mockResolvedValue(found());
+
+      await expect(service.linkTransfers(userId, [pair])).resolves.toEqual({
+        linked: 1,
+      });
+
+      const [[, where, changes]] = mockManager.update.mock.calls as [
+        [
+          unknown,
+          { id: unknown },
+          { kind: string; transferId: string; category: null },
+        ],
+      ];
+      expect(where.id).toEqual(In(['out', 'in']));
+      expect(changes.kind).toBe(TransactionKind.TRANSFER);
+      expect(changes.transferId).toEqual(expect.any(String));
+      expect(changes.category).toBeNull();
+      expect(mockManager.increment).not.toHaveBeenCalled();
+    });
+
+    it('refuses missing transactions, reused ones and same-account pairs', async () => {
+      mockTransactionRepository.find.mockResolvedValue([found()[0]]);
+      await expect(service.linkTransfers(userId, [pair])).rejects.toThrow(
+        NotFoundException,
+      );
+
+      await expect(
+        service.linkTransfers(userId, [
+          pair,
+          { outgoingId: 'out', incomingId: 'other' },
+        ]),
+      ).rejects.toThrow(BadRequestException);
+
+      mockTransactionRepository.find.mockResolvedValue(found(checking));
+      await expect(service.linkTransfers(userId, [pair])).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mockManager.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('unlinkTransfer', () => {
+    it('turns both legs back into regular transactions', async () => {
+      mockTransactionRepository.find.mockResolvedValue([
+        { id: 'a' },
+        { id: 'b' },
+      ]);
+
+      await service.unlinkTransfer(userId, 'transfer-1');
+
+      expect(mockTransactionRepository.update).toHaveBeenCalledWith(
+        { id: In(['a', 'b']) },
+        { kind: TransactionKind.REGULAR, transferId: null },
       );
     });
   });
