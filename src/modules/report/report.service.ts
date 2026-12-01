@@ -70,8 +70,8 @@ export class ReportService {
 
   /**
    * Income and spending per month in the base currency. Only regular
-   * transactions count (no transfers or balance corrections). Older months
-   * are converted at today's rates, so they're estimates for other currencies.
+   * transactions count (no transfers or balance corrections). Amounts in
+   * other currencies are converted at the ECB rate of their own day.
    */
   async cashflow(
     userId: string,
@@ -83,9 +83,8 @@ export class ReportService {
     }
     const months = recentMonths(monthCount, timeZone);
 
-    const [user, rates, rows] = await Promise.all([
+    const [user, rows] = await Promise.all([
       this.userRepository.findOneBy({ id: userId }),
-      this.exchangeRateService.getRates(),
       this.transactionRepository
         .createQueryBuilder('t')
         .innerJoin('t.moneyPocket', 'mp')
@@ -94,6 +93,10 @@ export class ReportService {
           'month',
         )
         .addSelect('t.currency', 'currency')
+        .addSelect(
+          `to_char(t.transactionTime AT TIME ZONE :tz, 'YYYY-MM-DD')`,
+          'day',
+        )
         .addSelect(
           'COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0)',
           'income',
@@ -114,9 +117,11 @@ export class ReportService {
         .setParameter('tz', timeZone)
         .groupBy('month')
         .addGroupBy('t.currency')
+        .addGroupBy('day')
         .getRawMany<{
           month: string;
           currency: string;
+          day: string;
           income: string;
           expenses: string;
         }>(),
@@ -127,8 +132,14 @@ export class ReportService {
     const baseCurrency = user.baseCurrency;
 
     const unconverted = new Set<string>();
-    const convert = (amount: number, currency: string) => {
+    // Each day's amounts at that day's rate
+    const ratesOn = await this.exchangeRateService.ratesForDays(
+      rows.filter((row) => row.currency !== baseCurrency).map((row) => row.day),
+    );
+    const latestRates = ratesOn(new Date().toISOString().slice(0, 10));
+    const convert = (amount: number, currency: string, day: string) => {
       if (currency === baseCurrency) return amount;
+      const rates = ratesOn(day);
       const value = rates
         ? this.exchangeRateService.convert(
             amount,
@@ -147,14 +158,14 @@ export class ReportService {
     for (const row of rows) {
       const bucket = byMonth.get(row.month);
       if (!bucket) continue; // future-dated transactions
-      bucket.income += convert(Number(row.income), row.currency);
-      bucket.expenses += convert(Number(row.expenses), row.currency);
+      bucket.income += convert(Number(row.income), row.currency, row.day);
+      bucket.expenses += convert(Number(row.expenses), row.currency, row.day);
     }
 
     return {
       baseCurrency,
       timeZone,
-      ratesDate: rates?.date ?? null,
+      ratesDate: latestRates?.date ?? null,
       unconvertedCurrencies: [...unconverted],
       months: [...byMonth.values()].map((m) => ({
         month: m.month,

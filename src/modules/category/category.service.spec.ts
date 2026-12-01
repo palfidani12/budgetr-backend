@@ -61,6 +61,11 @@ describe('CategoryService', () => {
   const realExchangeRateService = new ExchangeRateService({} as never);
   const mockExchangeRateService = {
     getRates: jest.fn(),
+    // These tests use one set of rates for every day
+    ratesForDays: jest.fn(async () => {
+      const rates = (await mockExchangeRateService.getRates()) as unknown;
+      return () => rates;
+    }),
     convert: jest.fn((...args: Parameters<ExchangeRateService['convert']>) =>
       realExchangeRateService.convert(...args),
     ),

@@ -47,6 +47,12 @@ describe('ReportService', () => {
       Object.assign(new ExchangeRateService({} as never), {
         getRates: () =>
           Promise.resolve({ date: '2026-11-27', rates: { EUR: 1, HUF: 400 } }),
+        // One set of rates for every day
+        ratesForDays: () =>
+          Promise.resolve(() => ({
+            date: '2026-11-27',
+            rates: { EUR: 1, HUF: 400 },
+          })),
       }),
     );
 

@@ -102,4 +102,59 @@ describe('ExchangeRateService', () => {
       expect(service.convert(100, 'RSD', 'EUR', rates)).toBeNull();
     });
   });
+
+  describe('ratesForDays', () => {
+    const series = {
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          base: 'EUR',
+          rates: {
+            '2023-12-01': { HUF: 380 },
+            '2023-12-04': { HUF: 382 },
+          },
+        }),
+    };
+
+    it("uses each day's rate, the last working day before a weekend, and the latest for today", async () => {
+      fetchMock
+        .mockResolvedValueOnce(okResponse())
+        .mockResolvedValueOnce(series);
+
+      const on = await service.ratesForDays([
+        '2023-12-01',
+        '2023-12-03',
+        '2023-12-04',
+        '2024-01-01',
+      ]);
+
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        'https://api.frankfurter.dev/v1/2023-11-21..2023-12-04',
+        expect.anything(),
+      );
+      expect(on('2023-12-01')?.rates.HUF).toBe(380);
+      expect(on('2023-12-03')?.rates.HUF).toBe(380); // Sunday: Friday's rate
+      expect(on('2023-12-04')?.rates.HUF).toBe(382);
+      expect(on('2024-01-01')?.rates.HUF).toBe(400); // today: latest
+      expect(on('2023-12-04')?.rates.EUR).toBe(1);
+    });
+
+    it('fetches a past range only once and falls back to the latest rates when it fails', async () => {
+      fetchMock
+        .mockResolvedValueOnce(okResponse())
+        .mockResolvedValueOnce(series);
+      await service.ratesForDays(['2023-12-04']);
+      const again = await service.ratesForDays(['2023-12-04']);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(again('2023-12-04')?.rates.HUF).toBe(382);
+
+      const failing = new ExchangeRateService(config);
+      fetchMock
+        .mockResolvedValueOnce(okResponse())
+        .mockRejectedValueOnce(new Error('offline'));
+      const fallback = await failing.ratesForDays(['2023-06-01']);
+      expect(fallback('2023-06-01')?.rates.HUF).toBe(400);
+    });
+  });
 });

@@ -155,13 +155,17 @@ export class TransferService {
 
   /**
    * Pairs of the user's transactions that look like one transfer: see
-   * matchTransfers. Uses today's ECB rates for different currencies.
+   * matchTransfers. Different currencies are compared at that day's ECB rate.
    */
   async suggestTransfers(userId: string) {
-    const [transactions, rates] = await Promise.all([
-      this.linkable(userId),
-      this.exchangeRateService.getRates(),
-    ]);
+    const transactions = await this.linkable(userId);
+    const dayOf = (time: Date | string) =>
+      new Date(time).toISOString().slice(0, 10);
+    // Each pair is checked at the exchange rate of its own day
+    const ratesOn = await this.exchangeRateService.ratesForDays(
+      transactions.map((t) => dayOf(t.transactionTime)),
+    );
+    const latest = ratesOn(new Date().toISOString().slice(0, 10));
     const pairs = matchTransfers(
       transactions.map((t) => ({
         id: t.id,
@@ -170,15 +174,16 @@ export class TransferService {
         amount: t.amount,
         time: new Date(t.transactionTime),
       })),
-      (amount, from, to) =>
-        from === to
-          ? amount
-          : rates
-            ? this.exchangeRateService.convert(amount, from, to, rates)
-            : null,
+      (amount, from, to, day) => {
+        if (from === to) return amount;
+        const rates = ratesOn(dayOf(day));
+        return rates
+          ? this.exchangeRateService.convert(amount, from, to, rates)
+          : null;
+      },
     );
     return {
-      ratesDate: rates?.date ?? null,
+      ratesDate: latest?.date ?? null,
       pairs: pairs.map((pair) => ({
         outgoingId: pair.outgoing.id,
         incomingId: pair.incoming.id,

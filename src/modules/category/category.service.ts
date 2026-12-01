@@ -374,15 +374,18 @@ export class CategoryService {
     from: string,
     to: string,
   ): Promise<SpendingByCategory> {
-    const [user, rates, rows] = await Promise.all([
+    const [user, rows] = await Promise.all([
       this.userRepository.findOneBy({ id: userId }),
-      this.exchangeRateService.getRates(),
       this.transactionRepository
         .createQueryBuilder('t')
         .innerJoin('t.moneyPocket', 'mp')
         .leftJoin('t.category', 'c')
         .select('c.id', 'categoryId')
         .addSelect('t.currency', 'currency')
+        .addSelect(
+          `to_char(t.transactionTime AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
+          'day',
+        )
         .addSelect(
           'COALESCE(SUM(CASE WHEN t.amount < 0 THEN t.amount ELSE 0 END), 0)',
           'negative',
@@ -399,9 +402,11 @@ export class CategoryService {
         .andWhere('t.transactionTime BETWEEN :from AND :to', { from, to })
         .groupBy('c.id')
         .addGroupBy('t.currency')
+        .addGroupBy('day')
         .getRawMany<{
           categoryId: string | null;
           currency: string;
+          day: string;
           negative: string;
           positive: string;
           negativeCount: string;
@@ -427,8 +432,14 @@ export class CategoryService {
     const categoryById = new Map(categories.map((c) => [c.id, c]));
 
     const unconverted = new Set<string>();
-    const convert = (amount: number, currency: string) => {
+    // Each day's amounts at that day's rate
+    const ratesOn = await this.exchangeRateService.ratesForDays(
+      rows.filter((row) => row.currency !== baseCurrency).map((row) => row.day),
+    );
+    const latestRates = ratesOn(new Date().toISOString().slice(0, 10));
+    const convert = (amount: number, currency: string, day: string) => {
       if (currency === baseCurrency) return amount;
+      const rates = ratesOn(day);
       const value = rates
         ? this.exchangeRateService.convert(
             amount,
@@ -471,8 +482,8 @@ export class CategoryService {
     };
 
     for (const row of rows) {
-      const negative = convert(Number(row.negative), row.currency);
-      const positive = convert(Number(row.positive), row.currency);
+      const negative = convert(Number(row.negative), row.currency, row.day);
+      const positive = convert(Number(row.positive), row.currency, row.day);
       const negativeCount = Number(row.negativeCount);
       const positiveCount = Number(row.positiveCount);
       const category = row.categoryId
@@ -559,7 +570,7 @@ export class CategoryService {
 
     return {
       baseCurrency,
-      ratesDate: rates?.date ?? null,
+      ratesDate: latestRates?.date ?? null,
       unconvertedCurrencies: [...unconverted],
       totalExpenses: sum(expenses),
       totalIncome: sum(income),

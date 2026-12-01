@@ -127,9 +127,8 @@ export class GroceryService {
 
   /** Shopping trips in the range, newest first, with their items. */
   async findTrips(userId: string, from: string, to: string) {
-    const [user, rates, transactions] = await Promise.all([
+    const [user, transactions] = await Promise.all([
       this.userRepository.findOneBy({ id: userId }),
-      this.exchangeRateService.getRates(),
       this.transactionRepository.find({
         where: {
           kind: TransactionKind.REGULAR,
@@ -156,12 +155,19 @@ export class GroceryService {
       : [];
 
     const baseCurrency = user.baseCurrency;
-    const toBase = (currency: string) =>
-      currency === baseCurrency
-        ? 1
-        : rates
-          ? this.exchangeRateService.convert(1, currency, baseCurrency, rates)
-          : null;
+    const dayOf = (t: Transaction) =>
+      new Date(t.transactionTime).toISOString().slice(0, 10);
+    // Each trip at the exchange rate of its own day
+    const ratesOn = await this.exchangeRateService.ratesForDays(
+      trips.filter((t) => t.currency !== baseCurrency).map(dayOf),
+    );
+    const toBase = (t: Transaction) => {
+      if (t.currency === baseCurrency) return 1;
+      const rates = ratesOn(dayOf(t));
+      return rates
+        ? this.exchangeRateService.convert(1, t.currency, baseCurrency, rates)
+        : null;
+    };
 
     return {
       baseCurrency,
@@ -172,7 +178,7 @@ export class GroceryService {
           vendorName: t.vendorName,
           amount: t.amount,
           currency: t.currency,
-          toBase: toBase(t.currency),
+          toBase: toBase(t),
           transactionTime: t.transactionTime,
           categoryId: t.category?.id ?? null,
           moneyPocketName: t.moneyPocket.name,

@@ -35,6 +35,10 @@ describe('TransferService', () => {
   const mockTransactionRepository = { find: jest.fn(), update: jest.fn() };
   const mockExchangeRateService = {
     getRates: jest.fn(),
+    ratesForDays: jest.fn(async () => {
+      const rates = (await mockExchangeRateService.getRates()) as unknown;
+      return () => rates;
+    }),
     convert: jest.fn((amount: number) => amount / 366),
   };
   const mockManager = {

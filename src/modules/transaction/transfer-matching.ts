@@ -8,20 +8,21 @@ export type Leg = {
   time: Date;
 };
 
-/** Converts an amount between currencies, or null when a rate is missing. */
+/** Converts an amount between currencies as of a day, or null when a rate is missing. */
 export type Convert = (
   amount: number,
   from: string,
   to: string,
+  day: Date,
 ) => number | null;
 
 /** The two sides of one transfer rarely book more than a few days apart. */
 export const MAX_DAYS_APART = 3;
 /**
- * How far the received amount may be from the reference rate. Generous,
- * because rates move over months and exchange services add a spread.
+ * How far the received amount may be from the day's reference rate.
+ * Exchange services add a spread of a few percent.
  */
-export const RATE_TOLERANCE = 0.08;
+export const RATE_TOLERANCE = 0.05;
 
 const DAY_MS = 86_400_000;
 
@@ -47,7 +48,7 @@ export const matchTransfers = (legs: Leg[], convert: Convert) => {
         if (Math.abs(sent - into.amount) >= 0.005) continue;
         error = 0;
       } else {
-        const expected = convert(sent, out.currency, into.currency);
+        const expected = convert(sent, out.currency, into.currency, out.time);
         if (expected === null || expected <= 0) continue;
         // A cent of slack in the received currency, for tiny rounded amounts
         const slack = expected * RATE_TOLERANCE + 0.01;
