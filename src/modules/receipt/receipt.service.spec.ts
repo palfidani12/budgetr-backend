@@ -147,4 +147,12 @@ describe('ReceiptService', () => {
       }),
     );
   });
+
+  it('should accept a PDF invoice and store it as a PDF', async () => {
+    await service.scan(userId, file({ mimetype: 'application/pdf' }));
+
+    expect(receiptRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ mimeType: 'application/pdf' }),
+    );
+  });
 });

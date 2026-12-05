@@ -16,14 +16,15 @@ import {
   parseJson,
 } from 'src/modules/ai/ai.module';
 
-/** Gemini's strongest Flash model: reading photos accurately matters here. */
+/** Gemini's strongest Flash model: reading receipts accurately matters here. */
 export const RECEIPT_MODEL = 'gemini-3.8-flash';
 
 export type ScannableImageType =
   | 'image/jpeg'
   | 'image/png'
   | 'image/webp'
-  | 'image/gif';
+  | 'image/gif'
+  | 'application/pdf';
 
 export type CategoryOption = {
   id: string;
@@ -43,7 +44,7 @@ export type ScanContext = {
 const ReceiptSchema = z.object({
   isReceipt: z
     .boolean()
-    .describe('false if the image is not a receipt or invoice for a purchase'),
+    .describe('false if the file is not a receipt or invoice for a purchase'),
   merchantName: z
     .string()
     .nullable()
@@ -88,7 +89,7 @@ const ReceiptSchema = z.object({
     ),
 });
 
-const SYSTEM_PROMPT = `You read photos of shop receipts for a personal finance app. The user reviews your result before anything is saved, so accuracy matters more than completeness: when a value is unreadable or ambiguous, return null and say why in warnings rather than guessing.
+const SYSTEM_PROMPT = `You read shop receipts and invoices (photos or PDFs) for a personal finance app. The user reviews your result before anything is saved, so accuracy matters more than completeness: when a value is unreadable or ambiguous, return null and say why in warnings rather than guessing.
 
 How to read the receipt:
 - Amounts are plain numbers with a decimal point (write 1234.5, not "1.234,50"). Receipts may use a decimal comma or thousands separators; convert them.
@@ -100,7 +101,8 @@ How to read the receipt:
 - A discount for the whole receipt (a coupon, loyalty points, a percentage off everything) is not a line item. Leave it out; the total already includes it.
 - suggestedCategoryId must be one of the ids in the category list, choosing the most specific category that fits the purchase as a whole. Return null if none fits.
 - Each line item's categoryId follows the same rule for that item alone, so a mixed shop (food and cleaning products, say) can be split. Use the same id as suggestedCategoryId when an item fits it.
-- If the image isn't a receipt, set isReceipt to false and leave the other fields null or empty.`;
+- For an invoice, total is the gross amount due (including VAT), purchasedAt is the invoice or fulfilment date (not the due date), and merchantName is the seller, not the buyer.
+- If the file isn't a receipt or invoice, set isReceipt to false and leave the other fields null or empty.`;
 
 const round2 = (value: number | null) =>
   value === null || !Number.isFinite(value)
@@ -145,7 +147,7 @@ export const withDiscountsApplied = (
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
 
-/** Sends a receipt photo to Gemini and returns validated, structured data. */
+/** Sends a receipt photo or PDF to Gemini and returns validated, structured data. */
 @Injectable()
 export class ReceiptScannerService {
   private readonly logger = new Logger(ReceiptScannerService.name);
@@ -159,7 +161,7 @@ export class ReceiptScannerService {
   }
 
   async scan(
-    image: Buffer,
+    file: Buffer,
     mimeType: ScannableImageType,
     context: ScanContext,
   ): Promise<ReceiptExtraction> {
@@ -169,6 +171,7 @@ export class ReceiptScannerService {
       );
     }
 
+    const isPdf = mimeType === 'application/pdf';
     const categoryList = context.categories.length
       ? context.categories.map((c) => `${c.id} | ${c.path}`).join('\n')
       : '(none)';
@@ -177,7 +180,9 @@ export class ReceiptScannerService {
     try {
       const interaction = await this.client.interactions.create({
         model: RECEIPT_MODEL,
-        // Don't keep the photo on Google's side after answering
+        // Document input (PDFs) is only in the v1beta Interactions API so far
+        ...(isPdf ? { api_version: 'v1beta' } : {}),
+        // Don't keep the file on Google's side after answering
         store: false,
         system_instruction: SYSTEM_PROMPT,
         generation_config: { thinking_level: 'medium' },
@@ -196,11 +201,17 @@ export class ReceiptScannerService {
               categoryList,
             ].join('\n'),
           },
-          {
-            type: 'image',
-            data: image.toString('base64'),
-            mime_type: mimeType,
-          },
+          isPdf
+            ? {
+                type: 'document',
+                data: file.toString('base64'),
+                mime_type: mimeType,
+              }
+            : {
+                type: 'image',
+                data: file.toString('base64'),
+                mime_type: mimeType,
+              },
         ],
       });
       outputText = interaction.output_text;
@@ -222,7 +233,7 @@ export class ReceiptScannerService {
           `Receipt scan rejected: ${error instanceof Error ? error.message : String(error)}`,
         );
         throw new UnprocessableEntityException(
-          'This image could not be read. Try a clearer photo.',
+          'This receipt could not be read. Try a clearer photo or file.',
         );
       }
       this.logger.error(
@@ -238,7 +249,7 @@ export class ReceiptScannerService {
     if (!parsed) {
       this.logger.warn('Receipt scan returned no usable result');
       throw new UnprocessableEntityException(
-        'This image could not be read. Try a clearer photo.',
+        'This receipt could not be read. Try a clearer photo or file.',
       );
     }
 

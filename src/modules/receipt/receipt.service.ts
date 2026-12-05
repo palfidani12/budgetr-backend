@@ -28,6 +28,7 @@ const SCANNABLE_TYPES: ScannableImageType[] = [
   'image/png',
   'image/webp',
   'image/gif',
+  'application/pdf',
 ];
 
 export type ScanResult = {
@@ -56,15 +57,17 @@ export class ReceiptService {
     file: { buffer: Buffer; mimetype: string; size: number } | undefined,
   ): Promise<ScanResult> {
     if (!file) {
-      throw new BadRequestException('Attach the receipt photo as "image"');
+      throw new BadRequestException(
+        'Attach the receipt photo or PDF as "image"',
+      );
     }
     if (!SCANNABLE_TYPES.includes(file.mimetype as ScannableImageType)) {
       throw new UnsupportedMediaTypeException(
-        'Receipt photos must be JPEG, PNG, WebP or GIF',
+        'Receipts must be a JPEG, PNG, WebP or GIF photo, or a PDF',
       );
     }
     if (file.size > MAX_RECEIPT_BYTES) {
-      throw new PayloadTooLargeException('Receipt photos must be under 5 MB');
+      throw new PayloadTooLargeException('Receipts must be under 5 MB');
     }
 
     const [user, tree] = await Promise.all([

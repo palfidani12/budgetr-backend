@@ -20,7 +20,7 @@ export class ReceiptController {
   constructor(private receiptService: ReceiptService) {}
 
   /**
-   * multipart/form-data with the photo in an "image" field. Reads the
+   * multipart/form-data with the photo or PDF in an "image" field. Reads the
    * receipt and returns the data for the user to review; nothing is filed
    * until they save a transaction with the returned receiptId.
    */

@@ -73,6 +73,7 @@ describe('ReceiptScannerService', () => {
     };
     const [[request]] = create.mock.calls as [[SentRequest]];
     expect(request.model).toBe(RECEIPT_MODEL);
+    expect(request).not.toHaveProperty('api_version');
     expect(request.store).toBe(false);
     expect(request.system_instruction).toContain('receipts');
     expect(request.response_format.mime_type).toBe('application/json');
@@ -85,6 +86,22 @@ describe('ReceiptScannerService', () => {
     });
     expect(textBlock.text).toContain('groceries | Food & Dining > Groceries');
     expect(textBlock.text).toContain('Country hint: HU');
+  });
+
+  it('should send a PDF as a document', async () => {
+    create.mockResolvedValue(answer(output()));
+
+    await service.scan(image, 'application/pdf', context);
+
+    const [[request]] = create.mock.calls as [
+      [{ input: unknown[]; api_version?: string }],
+    ];
+    expect(request.api_version).toBe('v1beta');
+    expect(request.input[1]).toEqual({
+      type: 'document',
+      mime_type: 'application/pdf',
+      data: image.toString('base64'),
+    });
   });
 
   it('should normalize what the model returns', async () => {
