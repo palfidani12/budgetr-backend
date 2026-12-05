@@ -96,6 +96,8 @@ How to read the receipt:
 - purchasedAt is the date printed on the receipt, written as YYYY-MM-DD, plus THH:mm when a time is printed. Use the country hint to read day/month order.
 - currency comes from symbols, codes or the shop's country. If you can't tell, return null.
 - lineItems are the purchased products in printed order. Leave out totals, tax lines and payment lines.
+- Item prices are positive and are what was actually paid. When a discount line belongs to one product (printed right under it, or naming it), subtract it from that item: totalPrice is the price after the discount and unitPrice is totalPrice divided by quantity. Do not list that discount as its own line.
+- A discount for the whole receipt (a coupon, loyalty points, a percentage off everything) is not a line item. Leave it out; the total already includes it.
 - suggestedCategoryId must be one of the ids in the category list, choosing the most specific category that fits the purchase as a whole. Return null if none fits.
 - Each line item's categoryId follows the same rule for that item alone, so a mixed shop (food and cleaning products, say) can be split. Use the same id as suggestedCategoryId when an item fits it.
 - If the image isn't a receipt, set isReceipt to false and leave the other fields null or empty.`;
@@ -104,6 +106,42 @@ const round2 = (value: number | null) =>
   value === null || !Number.isFinite(value)
     ? null
     : Math.round(value * 100) / 100;
+
+type RawItem = z.infer<typeof ReceiptSchema>['lineItems'][number];
+
+/**
+ * Item prices should be positive and already net of their own discounts.
+ * When the model still lists a discount as its own negative line, it's taken
+ * off the item above it; one with no item above (a whole-receipt discount)
+ * is dropped, and the split shares it out like tax.
+ */
+export const withDiscountsApplied = (
+  items: RawItem[],
+  warnings: string[],
+): RawItem[] => {
+  const result: RawItem[] = [];
+  for (const item of items) {
+    if (item.totalPrice === null || item.totalPrice >= 0) {
+      result.push({ ...item });
+      continue;
+    }
+    const previous = result.findLast((i) => i.totalPrice !== null);
+    if (!previous) {
+      warnings.push(
+        `"${item.description.trim()}" looked like a discount for the whole receipt, so it was left off the items`,
+      );
+      continue;
+    }
+    const net = Math.max(0, previous.totalPrice! + item.totalPrice);
+    previous.totalPrice = net;
+    previous.unitPrice = previous.quantity
+      ? net / previous.quantity
+      : previous.unitPrice === null
+        ? null
+        : net;
+  }
+  return result;
+};
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
 
@@ -249,7 +287,7 @@ export class ReceiptScannerService {
       tax: round2(raw.tax),
       tip: round2(raw.tip),
       paymentMethod: raw.paymentMethod?.trim() || null,
-      lineItems: raw.lineItems.map((item) => ({
+      lineItems: withDiscountsApplied(raw.lineItems, warnings).map((item) => ({
         description: item.description.trim(),
         quantity: item.quantity,
         unitPrice: round2(item.unitPrice),

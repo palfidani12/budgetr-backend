@@ -157,6 +157,44 @@ describe('ReceiptScannerService', () => {
     ]);
   });
 
+  it('should take a discount line off the item above it, and drop a whole-receipt one', async () => {
+    const item = (description: string, totalPrice: number, quantity = 1) => ({
+      description,
+      quantity,
+      unitPrice: totalPrice / quantity,
+      totalPrice,
+      categoryId: null,
+    });
+    create.mockResolvedValue(
+      answer(
+        output({
+          lineItems: [
+            item('Coupon', -100),
+            item('Milk', 798, 2),
+            item('Lidl Plus discount', -198),
+            item('Bread', 450),
+          ],
+        }),
+      ),
+    );
+
+    const result = await service.scan(image, 'image/jpeg', context);
+
+    expect(
+      result.lineItems.map(({ description, unitPrice, totalPrice }) => ({
+        description,
+        unitPrice,
+        totalPrice,
+      })),
+    ).toEqual([
+      { description: 'Milk', unitPrice: 300, totalPrice: 600 },
+      { description: 'Bread', unitPrice: 450, totalPrice: 450 },
+    ]);
+    expect(result.warnings).toEqual([
+      expect.stringContaining('"Coupon" looked like a discount'),
+    ]);
+  });
+
   it('should report an unreadable image when the answer is missing or not valid', async () => {
     create.mockResolvedValue({ output_text: undefined });
     await expect(service.scan(image, 'image/jpeg', context)).rejects.toThrow(
