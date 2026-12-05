@@ -13,11 +13,15 @@ import { SuggestItemDto } from './dto/suggest-bulk.dto';
 /** Fast and cheap; picking from a list doesn't need the bigger model. */
 export const CATEGORIZER_MODEL = 'gemini-3.5-flash-lite';
 
-export type CategorySuggestion = {
-  categoryId: string;
-  /** The category last used for this exact merchant, or the model's guess. */
-  source: 'history' | 'model';
-} | null;
+export type CategorySuggestion =
+  | {
+      categoryId: string;
+      /** The category used for this exact merchant, or the model's guess. */
+      source: 'history' | 'model';
+    }
+  /** The merchant was filed under several categories lately: nothing is guessed. */
+  | { categoryId: null; source: 'varies' }
+  | null;
 
 type Option = { id: string; path: string; kind: CategoryKind };
 
@@ -75,8 +79,12 @@ export class StatementCategorizerService {
     ]);
 
     const suggestions: CategorySuggestion[] = items.map((item) => {
-      const categoryId = history.get(normalize(item.description));
-      return categoryId ? { categoryId, source: 'history' } : null;
+      const vendor = normalize(item.description);
+      if (!history.has(vendor)) return null;
+      const categoryId = history.get(vendor);
+      return categoryId
+        ? { categoryId, source: 'history' }
+        : { categoryId: null, source: 'varies' };
     });
 
     const unknown = items
@@ -102,11 +110,12 @@ export class StatementCategorizerService {
   private async ask(
     rows: (SuggestItemDto & { index: number })[],
     options: Option[],
-    history: Map<string, string>,
+    history: Map<string, string | null>,
   ) {
     const paths = new Map(options.map((option) => [option.id, option.path]));
     // The most recent merchants are enough to show the person's habits
     const examples = [...history]
+      .filter((entry): entry is [string, string] => entry[1] !== null)
       .slice(0, 150)
       .map(([vendor, id]) => `${vendor} → ${paths.get(id) ?? '?'}`);
 

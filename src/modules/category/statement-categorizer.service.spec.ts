@@ -29,9 +29,12 @@ describe('StatementCategorizerService', () => {
         node('food', CategoryKind.EXPENSE, ['groceries']),
         node('salary', CategoryKind.INCOME),
       ]),
-    categoriesByVendor: jest
-      .fn()
-      .mockResolvedValue(new Map([['lidl', 'groceries']])),
+    categoriesByVendor: jest.fn().mockResolvedValue(
+      new Map<string, string | null>([
+        ['lidl', 'groceries'],
+        ['uber eats', null],
+      ]),
+    ),
   } as unknown as CategoryService;
 
   beforeEach(() => create.mockReset());
@@ -70,6 +73,15 @@ describe('StatementCategorizerService', () => {
     expect(content).not.toContain('0 | -10 | ');
     expect(content).toContain('1 | -5 | POS 1234 SPAR BUDAPEST');
     expect(content).toContain('lidl → food > groceries');
+  });
+
+  it('guesses nothing for a merchant filed under several categories, and does not ask the model', async () => {
+    const service = new StatementCategorizerService(categoryService, client);
+
+    await expect(
+      service.suggest('user', [{ description: 'Uber Eats', amount: -20 }]),
+    ).resolves.toEqual([{ categoryId: null, source: 'varies' }]);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('returns history only when the model fails or is not set up', async () => {

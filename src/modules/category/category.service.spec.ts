@@ -10,7 +10,11 @@ import { ExchangeRateService } from 'src/modules/exchange-rate/exchange-rate.ser
 import { DEFAULT_CATEGORIES } from './default-categories';
 
 /** A chainable stand-in for TypeORM's SelectQueryBuilder. */
-const queryBuilder = (result: { rows?: unknown[]; one?: unknown }) => {
+const queryBuilder = (result: {
+  rows?: unknown[];
+  one?: unknown;
+  many?: unknown[];
+}) => {
   const qb: Record<string, jest.Mock> = {};
   for (const method of [
     'innerJoin',
@@ -24,11 +28,15 @@ const queryBuilder = (result: { rows?: unknown[]; one?: unknown }) => {
     'groupBy',
     'addGroupBy',
     'orderBy',
+    'take',
   ]) {
     qb[method] = jest.fn(() => qb);
   }
   qb.getRawMany = jest.fn(() => Promise.resolve(result.rows ?? []));
   qb.getOne = jest.fn(() => Promise.resolve(result.one ?? null));
+  qb.getMany = jest.fn(() =>
+    Promise.resolve(result.many ?? (result.one ? [result.one] : [])),
+  );
   return qb;
 };
 
@@ -334,6 +342,26 @@ describe('CategoryService', () => {
     });
   });
 
+  describe('categoriesByVendor', () => {
+    it('should give each merchant its category, or null when its recent ones differ', async () => {
+      mockTransactionRepository.createQueryBuilder.mockReturnValue(
+        queryBuilder({
+          rows: [
+            { vendor: 'Uber Eats', categoryId: 'restaurants' },
+            { vendor: ' LIDL ', categoryId: 'groceries' },
+            { vendor: 'uber eats', categoryId: 'groceries' },
+            { vendor: 'Lidl', categoryId: 'groceries' },
+          ],
+        }),
+      );
+
+      const byVendor = await service.categoriesByVendor(userId);
+
+      expect(byVendor.get('lidl')).toBe('groceries');
+      expect(byVendor.get('uber eats')).toBeNull();
+    });
+  });
+
   describe('suggestForVendor', () => {
     it('should return the category last used for the vendor', async () => {
       const qb = queryBuilder({
@@ -358,6 +386,19 @@ describe('CategoryService', () => {
       expect(qb.andWhere).toHaveBeenCalledWith(expect.any(String), {
         vendor: 'lidl',
       });
+    });
+
+    it('should guess nothing for a vendor filed under several categories lately', async () => {
+      const row = (id: string) => ({
+        category: { id, name: id, icon: '', color: '', kind: 'expense' },
+      });
+      mockTransactionRepository.createQueryBuilder.mockReturnValue(
+        queryBuilder({ many: [row('restaurants'), row('groceries')] }),
+      );
+
+      await expect(
+        service.suggestForVendor(userId, 'Uber Eats'),
+      ).resolves.toBeNull();
     });
 
     it('should return null for a blank vendor without querying', async () => {

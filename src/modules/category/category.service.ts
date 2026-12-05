@@ -58,6 +58,12 @@ export type SpendingByCategory = {
   income: SpendingGroup[];
 };
 
+/**
+ * A merchant whose last few transactions don't share one category (food and groceries both
+ * from Uber Eats, say) varies: no category is guessed from its history.
+ */
+const MIXED_LOOKBACK = 5;
+
 const UNCATEGORIZED = {
   categoryId: null,
   name: 'Uncategorized',
@@ -322,7 +328,7 @@ export class CategoryService {
     if (!normalized) {
       return null;
     }
-    const transaction = await this.transactionRepository
+    const recent = await this.transactionRepository
       .createQueryBuilder('t')
       .innerJoin('t.moneyPocket', 'mp')
       .innerJoinAndSelect('t.category', 'c')
@@ -331,16 +337,23 @@ export class CategoryService {
       .andWhere('LOWER(TRIM(t.vendorName)) = :vendor', { vendor: normalized })
       .andWhere('t.kind = :kind', { kind: TransactionKind.REGULAR })
       .orderBy('t.transactionTime', 'DESC')
-      .getOne();
+      .take(MIXED_LOOKBACK)
+      .getMany();
 
-    return transaction?.category ? toView(transaction.category) : null;
+    // A merchant filed under several categories (Uber Eats: meals and groceries) gets no guess
+    const ids = new Set(recent.map((t) => t.category?.id));
+    return recent[0]?.category && ids.size === 1
+      ? toView(recent[0].category)
+      : null;
   }
 
   /**
-   * The category last used for each merchant (lowercased, trimmed), most
-   * recently used merchants first.
+   * The category used for each merchant (lowercased, trimmed), most recently
+   * used merchants first; null when the merchant varies (see MIXED_LOOKBACK).
    */
-  async categoriesByVendor(userId: string): Promise<Map<string, string>> {
+  async categoriesByVendor(
+    userId: string,
+  ): Promise<Map<string, string | null>> {
     // shortcut: reads every categorized transaction; fine for one person's history
     const rows = await this.transactionRepository
       .createQueryBuilder('t')
@@ -353,10 +366,18 @@ export class CategoryService {
       .orderBy('t.transactionTime', 'DESC')
       .getRawMany<{ vendor: string; categoryId: string }>();
 
-    const byVendor = new Map<string, string>();
+    // The newest few categories per merchant, newest first
+    const recent = new Map<string, string[]>();
     for (const row of rows) {
       const vendor = row.vendor.trim().toLowerCase();
-      if (vendor && !byVendor.has(vendor)) byVendor.set(vendor, row.categoryId);
+      if (!vendor) continue;
+      const seen = recent.get(vendor) ?? [];
+      if (seen.length < MIXED_LOOKBACK)
+        recent.set(vendor, [...seen, row.categoryId]);
+    }
+    const byVendor = new Map<string, string | null>();
+    for (const [vendor, ids] of recent) {
+      byVendor.set(vendor, new Set(ids).size === 1 ? ids[0] : null);
     }
     return byVendor;
   }
