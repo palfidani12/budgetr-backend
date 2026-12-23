@@ -14,6 +14,11 @@ import {
 import { User } from 'src/database/typeorm-entities/user.entity';
 import { CategoryKind } from 'src/database/enums/category-kind.enum';
 import { CategoryService } from 'src/modules/category/category.service';
+import { GroceryService } from 'src/modules/grocery/grocery.service';
+import {
+  ItemGrouperService,
+  normalizeItem,
+} from 'src/modules/grocery/item-grouper.service';
 import {
   RECEIPT_MODEL,
   ReceiptScannerService,
@@ -50,6 +55,8 @@ export class ReceiptService {
     private userRepository: Repository<User>,
     private scanner: ReceiptScannerService,
     private categoryService: CategoryService,
+    private groceryService: GroceryService,
+    private itemGrouper: ItemGrouperService,
   ) {}
 
   async scan(
@@ -70,9 +77,10 @@ export class ReceiptService {
       throw new PayloadTooLargeException('Receipts must be under 5 MB');
     }
 
-    const [user, tree] = await Promise.all([
+    const [user, tree, groups] = await Promise.all([
       this.userRepository.findOneBy({ id: userId }),
       this.categoryService.findTree(userId),
+      this.groceryService.findGroups(userId),
     ]);
     if (!user) {
       throw new NotFoundException('User not found');
@@ -94,10 +102,19 @@ export class ReceiptService {
       file.mimetype as ScannableImageType,
       {
         categories,
+        groups: groups.map((g) => ({ id: g.id, name: g.name })),
         country: user.country,
         baseCurrency: user.baseCurrency,
       },
     );
+
+    // The group the user gave the same item before beats the model's guess
+    const groupHistory = await this.itemGrouper.groupsByItem(userId);
+    const groupIds = new Set(groups.map((g) => g.id));
+    for (const item of extraction.lineItems) {
+      const previous = groupHistory.get(normalizeItem(item.description));
+      if (previous && groupIds.has(previous)) item.groupId = previous;
+    }
 
     // What the user filed this merchant under before beats the model's guess
     let categorySource: ScanResult['categorySource'] =

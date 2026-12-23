@@ -46,6 +46,8 @@ export type CategoryOption = {
 
 export type ScanContext = {
   categories: CategoryOption[];
+  /** The user's grocery groups (Dairy, Meat, …), for sorting line items. */
+  groups: { id: string; name: string }[];
   /** The user's country as they entered it, a hint for currency and date formats. */
   country: string | null;
   baseCurrency: string;
@@ -82,11 +84,11 @@ const ReceiptSchema = z.object({
       quantity: z.number().nullable(),
       unitPrice: z.number().nullable(),
       totalPrice: z.number().nullable(),
-      categoryId: z
+      groupId: z
         .string()
         .nullable()
         .describe(
-          'id of the category from the list that fits this item, or null',
+          'id of the grocery group from the list that fits this item, or null',
         ),
     }),
   ),
@@ -112,7 +114,7 @@ How to read the receipt:
 - Item prices are positive and are what was actually paid. When a discount line belongs to one product (printed right under it, or naming it), subtract it from that item: totalPrice is the price after the discount and unitPrice is totalPrice divided by quantity. Do not list that discount as its own line.
 - A discount for the whole receipt (a coupon, loyalty points, a percentage off everything) is not a line item. Leave it out; the total already includes it.
 - suggestedCategoryId must be one of the ids in the category list, choosing the most specific category that fits the purchase as a whole. Return null if none fits.
-- Each line item's categoryId follows the same rule for that item alone, so a mixed shop (food and cleaning products, say) can be split. Use the same id as suggestedCategoryId when an item fits it.
+- Each line item's groupId is the id from the grocery group list that fits that product (e.g. milk goes in a dairy group). Return null when no group fits or you can't tell what the product is. Line text is often abbreviated or in the shop's language; recognize the product behind it.
 - For an invoice, total is the gross amount due (including VAT), purchasedAt is the invoice or fulfilment date (not the due date), and merchantName is the seller, not the buyer.
 - If the file isn't a receipt or invoice, set isReceipt to false and leave the other fields null or empty.`;
 
@@ -187,6 +189,9 @@ export class ReceiptScannerService {
     const categoryList = context.categories.length
       ? context.categories.map((c) => `${c.id} | ${c.path}`).join('\n')
       : '(none)';
+    const groupList = context.groups.length
+      ? context.groups.map((g) => `${g.id} | ${g.name}`).join('\n')
+      : '(none)';
 
     const client = this.client;
     const ask = (model: string) =>
@@ -212,6 +217,8 @@ export class ReceiptScannerService {
                 `The user's main currency: ${context.baseCurrency}`,
                 'Categories (id | name):',
                 categoryList,
+                'Grocery groups (id | name):',
+                groupList,
               ].join('\n'),
             },
             isPdf
@@ -306,6 +313,7 @@ export class ReceiptScannerService {
     }
 
     const categoryIds = new Set(context.categories.map((c) => c.id));
+    const groupIds = new Set(context.groups.map((g) => g.id));
     const suggestedCategoryId =
       raw.suggestedCategoryId && categoryIds.has(raw.suggestedCategoryId)
         ? raw.suggestedCategoryId
@@ -328,10 +336,8 @@ export class ReceiptScannerService {
         quantity: item.quantity,
         unitPrice: round2(item.unitPrice),
         totalPrice: round2(item.totalPrice),
-        categoryId:
-          item.categoryId && categoryIds.has(item.categoryId)
-            ? item.categoryId
-            : null,
+        groupId:
+          item.groupId && groupIds.has(item.groupId) ? item.groupId : null,
       })),
       suggestedCategoryId,
       warnings,

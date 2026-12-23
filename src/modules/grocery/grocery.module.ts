@@ -23,5 +23,6 @@ import { ItemGrouperService } from './item-grouper.service';
   ],
   controllers: [GroceryController],
   providers: [GroceryService, ItemGrouperService],
+  exports: [GroceryService, ItemGrouperService],
 })
 export class GroceryModule {}

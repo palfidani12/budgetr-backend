@@ -23,6 +23,7 @@ describe('ReceiptScannerService', () => {
       { id: 'groceries', path: 'Food & Dining > Groceries' },
       { id: 'fuel', path: 'Transportation > Fuel' },
     ],
+    groups: [{ id: 'dairy', name: 'Dairy' }],
     country: 'HU',
     baseCurrency: 'HUF',
   };
@@ -42,7 +43,7 @@ describe('ReceiptScannerService', () => {
         quantity: 2,
         unitPrice: 399,
         totalPrice: 798,
-        categoryId: null,
+        groupId: null,
       },
     ],
     suggestedCategoryId: 'groceries',
@@ -145,7 +146,7 @@ describe('ReceiptScannerService', () => {
     expect(result.warnings).toHaveLength(2);
   });
 
-  it('should keep per-item categories only when they are on the list', async () => {
+  it('should keep per-item groups only when they are on the list', async () => {
     create.mockResolvedValue(
       answer(
         output({
@@ -155,14 +156,14 @@ describe('ReceiptScannerService', () => {
               quantity: 1,
               unitPrice: 1,
               totalPrice: 1,
-              categoryId: 'groceries',
+              groupId: 'dairy',
             },
             {
               description: 'Diesel',
               quantity: 1,
               unitPrice: 2,
               totalPrice: 2,
-              categoryId: 'made-up',
+              groupId: 'made-up',
             },
           ],
         }),
@@ -171,8 +172,8 @@ describe('ReceiptScannerService', () => {
 
     const result = await service.scan(image, 'image/jpeg', context);
 
-    expect(result.lineItems.map((item) => item.categoryId)).toEqual([
-      'groceries',
+    expect(result.lineItems.map((item) => item.groupId)).toEqual([
+      'dairy',
       null,
     ]);
   });
@@ -183,7 +184,7 @@ describe('ReceiptScannerService', () => {
       quantity,
       unitPrice: totalPrice / quantity,
       totalPrice,
-      categoryId: null,
+      groupId: null,
     });
     create.mockResolvedValue(
       answer(

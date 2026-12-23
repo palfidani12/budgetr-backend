@@ -20,8 +20,8 @@ export type ReceiptExtraction = {
     quantity: number | null;
     unitPrice: number | null;
     totalPrice: number | null;
-    /** Suggested per item, so a receipt can be split. Missing on older scans. */
-    categoryId?: string | null;
+    /** Suggested grocery group. Missing on older scans. */
+    groupId?: string | null;
   }[];
   suggestedCategoryId: string | null;
   warnings: string[];

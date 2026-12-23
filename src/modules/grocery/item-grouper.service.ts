@@ -119,7 +119,7 @@ export class ItemGrouperService {
   }
 
   /** The group last used for each item description, most recent first. */
-  private async groupsByItem(userId: string) {
+  async groupsByItem(userId: string) {
     // shortcut: reads every grouped item; fine for one person's receipts
     const rows = await this.itemRepository
       .createQueryBuilder('i')
