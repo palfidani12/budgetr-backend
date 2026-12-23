@@ -17,6 +17,8 @@ services:
       interval: 2s
       retries: 30
     restart: unless-stopped
+    ports:
+      - '127.0.0.1:5433:5432'
     # Not published: only the API can reach it
 
   api:
