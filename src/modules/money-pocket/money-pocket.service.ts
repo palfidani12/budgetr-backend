@@ -1,10 +1,12 @@
 import {
+  BadRequestException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { CreateMoneyPocketDto } from './dto/create-money-pocket.dto';
 import { UpdateMoneyPocketDto } from './dto/update-money-pocket.dto';
+import { ReorderMoneyPocketsDto } from './dto/reorder-money-pockets.dto';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { MoneyPocket } from 'src/database/typeorm-entities/money-pocket.entity';
 import { DataSource, Repository } from 'typeorm';
@@ -91,12 +93,18 @@ export class MoneyPocketService {
     }
 
     try {
+      // New accounts go last
+      const position = await this.moneyPocketRepository.count({
+        where: { user: { id: userId } },
+      });
       const moneyPocket = this.moneyPocketRepository.create({
+        position,
         balance: createMoneyPocketDto.startBalance,
         currency: createMoneyPocketDto.currency,
         name: createMoneyPocketDto.pocketName,
         type: createMoneyPocketDto.pocketType,
         iconUrl: createMoneyPocketDto.iconUrl,
+        groupName: createMoneyPocketDto.groupName?.trim() || null,
         ...fieldsForType(createMoneyPocketDto.pocketType, {
           creditLimit: createMoneyPocketDto.creditLimit ?? null,
           goalAmount: createMoneyPocketDto.goalAmount ?? null,
@@ -125,7 +133,7 @@ export class MoneyPocketService {
     try {
       return await this.moneyPocketRepository.find({
         where: { user: { id: userId } },
-        order: { createdAt: 'ASC' },
+        order: { position: 'ASC', createdAt: 'ASC' },
       });
     } catch (error) {
       throw new InternalServerErrorException(
@@ -133,6 +141,33 @@ export class MoneyPocketService {
         'Error while retrieving pockets',
       );
     }
+  }
+
+  /**
+   * Saves a new order and grouping, as dragged on the Overview. Accounts left
+   * out keep their place after the listed ones.
+   */
+  async reorder(userId: string, dto: ReorderMoneyPocketsDto) {
+    const ids = dto.pockets.map((pocket) => pocket.id);
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException('An account is listed twice');
+    }
+    const owned = new Set(
+      (await this.findAll(userId)).map((pocket) => pocket.id),
+    );
+    if (ids.some((id) => !owned.has(id))) {
+      throw new NotFoundException('Money pocket not found');
+    }
+    await this.dataSource.transaction(async (manager) => {
+      for (const [position, pocket] of dto.pockets.entries()) {
+        await manager.update(
+          MoneyPocket,
+          { id: pocket.id },
+          { position, groupName: pocket.groupName?.trim() || null },
+        );
+      }
+    });
+    return this.findAll(userId);
   }
 
   /** All pockets added up in the user's base currency. */
@@ -244,6 +279,9 @@ export class MoneyPocketService {
     const moneyPocket = await this.findOne(userId, id);
     if (updateMoneyPocketDto.iconUrl !== undefined) {
       moneyPocket.iconUrl = updateMoneyPocketDto.iconUrl;
+    }
+    if (updateMoneyPocketDto.groupName !== undefined) {
+      moneyPocket.groupName = updateMoneyPocketDto.groupName?.trim() || null;
     }
     if (updateMoneyPocketDto.pocketName) {
       moneyPocket.name = updateMoneyPocketDto.pocketName;

@@ -171,7 +171,7 @@ describe('UserService', () => {
       expect(repository.findOne).toHaveBeenCalledWith({
         where: { id: 'user1' },
         relations: ['moneyPockets'],
-        order: { moneyPockets: { createdAt: 'ASC' } },
+        order: { moneyPockets: { position: 'ASC', createdAt: 'ASC' } },
       });
     });
 
@@ -189,7 +189,7 @@ describe('UserService', () => {
       expect(mockUserRepository.findOne).toHaveBeenCalledWith({
         where: { id: 'user1' },
         relations: ['moneyPockets'],
-        order: { moneyPockets: { createdAt: 'ASC' } },
+        order: { moneyPockets: { position: 'ASC', createdAt: 'ASC' } },
       });
     });
 

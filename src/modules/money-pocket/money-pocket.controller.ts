@@ -11,6 +11,7 @@ import {
 import { MoneyPocketService } from './money-pocket.service';
 import { CreateMoneyPocketDto } from './dto/create-money-pocket.dto';
 import { UpdateMoneyPocketDto } from './dto/update-money-pocket.dto';
+import { ReorderMoneyPocketsDto } from './dto/reorder-money-pockets.dto';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -48,6 +49,18 @@ export class MoneyPocketController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return await this.moneyPocketService.findOne(user.userId, id);
+  }
+
+  // Declared before :id so "order" isn't parsed as a pocket id
+  @Put('order')
+  async reorderPockets(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() reorderMoneyPocketsDto: ReorderMoneyPocketsDto,
+  ) {
+    return await this.moneyPocketService.reorder(
+      user.userId,
+      reorderMoneyPocketsDto,
+    );
   }
 
   @Put(':id')

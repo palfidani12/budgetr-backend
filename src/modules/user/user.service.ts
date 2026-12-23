@@ -109,7 +109,7 @@ export class UserService {
       user = await this.userRepository.findOne({
         where: { id },
         relations: ['moneyPockets'],
-        order: { moneyPockets: { createdAt: 'ASC' } },
+        order: { moneyPockets: { position: 'ASC', createdAt: 'ASC' } },
       });
     } catch (error) {
       throw new InternalServerErrorException(

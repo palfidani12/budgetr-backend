@@ -12,6 +12,7 @@ import {
 } from 'src/modules/exchange-rate/exchange-rate.service';
 import {
   InternalServerErrorException,
+  BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
 
@@ -24,6 +25,7 @@ describe('MoneyPocketService', () => {
     find: jest.fn(),
     findOne: jest.fn(),
     softRemove: jest.fn(),
+    count: jest.fn(),
   };
   const mockUserRepository = {
     findOneBy: jest.fn(),
@@ -33,6 +35,7 @@ describe('MoneyPocketService', () => {
     save: jest.fn(),
     increment: jest.fn(),
     findOneByOrFail: jest.fn(),
+    update: jest.fn(),
   };
   const rates: ExchangeRates = {
     date: '2024-01-01',
@@ -128,6 +131,7 @@ describe('MoneyPocketService', () => {
     it('should create the pocket for the given user and not echo the user back', async () => {
       mockUserRepository.findOneBy.mockResolvedValue({ id: userId });
       mockMoneyPocketRepository.create.mockReturnValue({ id: 'createdPocket' });
+      mockMoneyPocketRepository.count.mockResolvedValue(3);
       mockMoneyPocketRepository.save.mockResolvedValue({
         id: 'savedPocket',
         user: { id: userId, email: 'secret@example.com' },
@@ -138,11 +142,13 @@ describe('MoneyPocketService', () => {
       ).resolves.toEqual({ id: 'savedPocket' });
 
       expect(mockMoneyPocketRepository.create).toHaveBeenCalledWith({
+        position: 3,
         balance: mockCreateMoneyPocketDto.startBalance,
         currency: mockCreateMoneyPocketDto.currency,
         name: mockCreateMoneyPocketDto.pocketName,
         type: mockCreateMoneyPocketDto.pocketType,
         iconUrl: mockCreateMoneyPocketDto.iconUrl,
+        groupName: null,
         creditLimit: null,
         goalAmount: null,
         goalDeadline: null,
@@ -160,6 +166,48 @@ describe('MoneyPocketService', () => {
       expect(mockMoneyPocketRepository.find).toHaveBeenCalledWith(
         expect.objectContaining({ where: { user: { id: userId } } }),
       );
+    });
+  });
+
+  describe('reorder', () => {
+    it('should save each position and group in one transaction', async () => {
+      mockMoneyPocketRepository.find.mockResolvedValue([
+        { id: 'p1' },
+        { id: 'p2' },
+      ]);
+
+      await service.reorder(userId, {
+        pockets: [
+          { id: 'p2', groupName: ' OTP ' },
+          { id: 'p1', groupName: null },
+        ],
+      });
+
+      expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
+      expect(mockManager.update).toHaveBeenNthCalledWith(
+        1,
+        MoneyPocket,
+        { id: 'p2' },
+        { position: 0, groupName: 'OTP' },
+      );
+      expect(mockManager.update).toHaveBeenNthCalledWith(
+        2,
+        MoneyPocket,
+        { id: 'p1' },
+        { position: 1, groupName: null },
+      );
+    });
+
+    it("should refuse another user's account or a repeated one", async () => {
+      mockMoneyPocketRepository.find.mockResolvedValue([{ id: 'p1' }]);
+
+      await expect(
+        service.reorder(userId, { pockets: [{ id: 'other' }] }),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.reorder(userId, { pockets: [{ id: 'p1' }, { id: 'p1' }] }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockManager.update).not.toHaveBeenCalled();
     });
   });
 

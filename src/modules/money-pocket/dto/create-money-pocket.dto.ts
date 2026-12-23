@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { PocketType } from 'src/database/enums/pocket-type.enum';
@@ -30,6 +31,12 @@ export class CreateMoneyPocketDto {
   @IsOptional()
   @IsString()
   readonly iconUrl?: string;
+
+  /** Heading to group the account under, e.g. a bank's name. Null clears it. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  readonly groupName?: string | null;
 
   /** Only kept for credit cards. */
   @IsOptional()

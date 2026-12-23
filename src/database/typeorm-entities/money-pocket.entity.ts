@@ -23,6 +23,14 @@ export class MoneyPocket extends Base {
   @Column({ nullable: true })
   iconUrl: string;
 
+  /** Optional heading the Overview groups accounts under, e.g. a bank's name. */
+  @Column({ type: 'varchar', nullable: true })
+  groupName: string | null;
+
+  /** Order on the Overview, from 0; set by dragging accounts around. */
+  @Column({ type: 'int', default: 0 })
+  position: number;
+
   /** Credit cards: the most that can be owed. */
   @MoneyColumn({ nullable: true })
   creditLimit: number | null;
