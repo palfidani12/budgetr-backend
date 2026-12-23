@@ -4,7 +4,9 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
+  RECEIPT_FALLBACK_MODEL,
   RECEIPT_MODEL,
+  RECEIPT_TIMEOUT_MS,
   ReceiptScannerService,
   ScanContext,
 } from './receipt-scanner.service';
@@ -66,6 +68,7 @@ describe('ReceiptScannerService', () => {
       store: boolean;
       system_instruction: string;
       response_format: { mime_type: string; schema: { type: string } };
+      api_version: string;
       input: [
         { text: string },
         { type: string; data: string; mime_type: string },
@@ -73,7 +76,7 @@ describe('ReceiptScannerService', () => {
     };
     const [[request]] = create.mock.calls as [[SentRequest]];
     expect(request.model).toBe(RECEIPT_MODEL);
-    expect(request).not.toHaveProperty('api_version');
+    expect(request.api_version).toBe('v1beta');
     expect(request.store).toBe(false);
     expect(request.system_instruction).toContain('receipts');
     expect(request.response_format.mime_type).toBe('application/json');
@@ -232,5 +235,39 @@ describe('ReceiptScannerService', () => {
     await expect(service.scan(image, 'image/jpeg', context)).rejects.toThrow(
       ServiceUnavailableException,
     );
+  });
+
+  it('should time out without SDK retries, and try the fallback model when the main one is busy or slow', async () => {
+    const models = () =>
+      (create.mock.calls as [{ model: string }][]).map(([r]) => r.model);
+    for (const failure of [
+      Object.assign(new Error('high demand'), { status: 503 }),
+      new Error('Request timed out'),
+    ]) {
+      create.mockReset();
+      create
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValueOnce(answer(output()));
+
+      const result = await service.scan(image, 'image/jpeg', context);
+
+      expect(result.merchantName).toBe('Lidl');
+      expect(models()).toEqual([RECEIPT_MODEL, RECEIPT_FALLBACK_MODEL]);
+      expect(create).toHaveBeenNthCalledWith(1, expect.anything(), {
+        timeout: RECEIPT_TIMEOUT_MS,
+        maxRetries: 0,
+      });
+    }
+  });
+
+  it('should not try the fallback model for a rejected file', async () => {
+    create.mockRejectedValue(
+      Object.assign(new Error('bad image'), { status: 400 }),
+    );
+
+    await expect(service.scan(image, 'image/jpeg', context)).rejects.toThrow(
+      UnprocessableEntityException,
+    );
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });

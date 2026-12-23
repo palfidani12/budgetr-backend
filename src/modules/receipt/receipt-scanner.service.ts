@@ -19,6 +19,18 @@ import {
 /** Gemini's strongest Flash model: reading receipts accurately matters here. */
 export const RECEIPT_MODEL = 'gemini-3.8-flash';
 
+/** Tried once when RECEIPT_MODEL is overloaded or too slow: less accurate, but rarely busy. */
+export const RECEIPT_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+
+/** Per attempt. The SDK's own default waits minutes and retries a busy model on its own. */
+export const RECEIPT_TIMEOUT_MS = 45_000;
+
+/** Busy (429, 5xx) or no answer in time (no status): worth trying the fallback model. */
+const isRetryable = (error: unknown) => {
+  const status = httpStatusOf(error);
+  return status === undefined || status === 429 || status >= 500;
+};
+
 export type ScannableImageType =
   | 'image/jpeg'
   | 'image/png'
@@ -176,43 +188,56 @@ export class ReceiptScannerService {
       ? context.categories.map((c) => `${c.id} | ${c.path}`).join('\n')
       : '(none)';
 
+    const client = this.client;
+    const ask = (model: string) =>
+      client.interactions.create(
+        {
+          model,
+          // v1 of the Interactions API only takes text input; image and document input are v1beta
+          api_version: 'v1beta',
+          // Don't keep the file on Google's side after answering
+          store: false,
+          system_instruction: SYSTEM_PROMPT,
+          generation_config: { thinking_level: 'low' },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: jsonSchemaOf(ReceiptSchema),
+          },
+          input: [
+            {
+              type: 'text',
+              text: [
+                `Country hint: ${context.country || 'unknown'}`,
+                `The user's main currency: ${context.baseCurrency}`,
+                'Categories (id | name):',
+                categoryList,
+              ].join('\n'),
+            },
+            isPdf
+              ? {
+                  type: 'document',
+                  data: file.toString('base64'),
+                  mime_type: mimeType,
+                }
+              : {
+                  type: 'image',
+                  data: file.toString('base64'),
+                  mime_type: mimeType,
+                },
+          ],
+        },
+        { timeout: RECEIPT_TIMEOUT_MS, maxRetries: 0 },
+      );
+
     let outputText: string | undefined;
     try {
-      const interaction = await this.client.interactions.create({
-        model: RECEIPT_MODEL,
-        // Document input (PDFs) is only in the v1beta Interactions API so far
-        ...(isPdf ? { api_version: 'v1beta' } : {}),
-        // Don't keep the file on Google's side after answering
-        store: false,
-        system_instruction: SYSTEM_PROMPT,
-        generation_config: { thinking_level: 'medium' },
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: jsonSchemaOf(ReceiptSchema),
-        },
-        input: [
-          {
-            type: 'text',
-            text: [
-              `Country hint: ${context.country || 'unknown'}`,
-              `The user's main currency: ${context.baseCurrency}`,
-              'Categories (id | name):',
-              categoryList,
-            ].join('\n'),
-          },
-          isPdf
-            ? {
-                type: 'document',
-                data: file.toString('base64'),
-                mime_type: mimeType,
-              }
-            : {
-                type: 'image',
-                data: file.toString('base64'),
-                mime_type: mimeType,
-              },
-        ],
+      const interaction = await ask(RECEIPT_MODEL).catch((error: unknown) => {
+        if (!isRetryable(error)) throw error;
+        this.logger.warn(
+          `${RECEIPT_MODEL} failed (${httpStatusOf(error) ?? 'timeout'}), trying ${RECEIPT_FALLBACK_MODEL}`,
+        );
+        return ask(RECEIPT_FALLBACK_MODEL);
       });
       outputText = interaction.output_text;
     } catch (error) {
